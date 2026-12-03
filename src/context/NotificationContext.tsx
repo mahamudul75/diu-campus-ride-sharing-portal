@@ -5,6 +5,11 @@ import { useAuth } from './AuthContext.tsx';
 import { useToast } from './ToastContext.tsx';
 import { isDbFlagTrue } from '../utils/boolean.ts';
 import { shouldIncrementUnreadChatCount } from '../utils/chatUnread.ts';
+import {
+  NotificationStateSnapshot,
+  applyIncomingWsNotification,
+  applyMarkNotificationRead
+} from '../utils/notificationState.ts';
 
 interface NotificationContextType {
   notifications: NotificationItem[];
@@ -37,6 +42,15 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const activeConversationIdRef = useRef<number | null>(null);
   const hasLoadedExtraPagesRef = useRef(false);
   const notificationsLengthRef = useRef(0);
+  const notifStateRef = useRef<NotificationStateSnapshot>({ notifications: [], unreadCount: 0 });
+  const markingReadIdsRef = useRef<Set<number>>(new Set());
+
+  const commitNotifState = useCallback((next: NotificationStateSnapshot) => {
+    notifStateRef.current = next;
+    notificationsLengthRef.current = next.notifications.length;
+    setNotifications(next.notifications);
+    setUnreadCount(next.unreadCount);
+  }, []);
 
   useEffect(() => {
     notificationsLengthRef.current = notifications.length;
@@ -48,10 +62,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const refreshNotifications = useCallback(async () => {
     if (!user) {
-      setNotifications([]);
-      setUnreadCount(0);
+      commitNotifState({ notifications: [], unreadCount: 0 });
       setHasMoreNotifications(false);
       hasLoadedExtraPagesRef.current = false;
+      markingReadIdsRef.current.clear();
       return;
     }
     try {
@@ -59,21 +73,24 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (res.data?.success) {
         const firstPage: NotificationItem[] = res.data.notifications || [];
         const pageHasMore = Boolean(res.data.pagination?.has_more);
+        const nextNotifications = !hasLoadedExtraPagesRef.current
+          ? firstPage
+          : (() => {
+              const firstIds = new Set(firstPage.map((n) => n.id));
+              return [...firstPage, ...notifStateRef.current.notifications.filter((n) => !firstIds.has(n.id))];
+            })();
         if (!hasLoadedExtraPagesRef.current) {
-          setNotifications(firstPage);
           setHasMoreNotifications(pageHasMore);
-        } else {
-          setNotifications((prev) => {
-            const firstIds = new Set(firstPage.map((n) => n.id));
-            return [...firstPage, ...prev.filter((n) => !firstIds.has(n.id))];
-          });
         }
-        setUnreadCount(Number(res.data.unread_count || 0));
+        commitNotifState({
+          notifications: nextNotifications,
+          unreadCount: Number(res.data.unread_count || 0)
+        });
       }
     } catch {
       // Non-critical polling errors suppressed silently
     }
-  }, [user]);
+  }, [user, commitNotifState]);
 
   const loadMoreNotifications = useCallback(async () => {
     if (!user || loadingMoreNotifications || !hasMoreNotifications) return;
@@ -86,21 +103,23 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (res.data?.success) {
         const incoming: NotificationItem[] = res.data.notifications || [];
         hasLoadedExtraPagesRef.current = true;
-        setNotifications((prev) => {
-          const seen = new Set(prev.map((n) => n.id));
-          return [...prev, ...incoming.filter((n) => !seen.has(n.id))];
+        const prev = notifStateRef.current;
+        const seen = new Set(prev.notifications.map((n) => n.id));
+        const nextNotifications = [...prev.notifications, ...incoming.filter((n) => !seen.has(n.id))];
+        const nextUnreadCount =
+          typeof res.data.unread_count === 'number' ? Number(res.data.unread_count) : prev.unreadCount;
+        commitNotifState({
+          notifications: nextNotifications,
+          unreadCount: nextUnreadCount
         });
         setHasMoreNotifications(Boolean(res.data.pagination?.has_more) && incoming.length > 0);
-        if (typeof res.data.unread_count === 'number') {
-          setUnreadCount(Number(res.data.unread_count));
-        }
       }
     } catch {
       // Non-critical errors suppressed
     } finally {
       setLoadingMoreNotifications(false);
     }
-  }, [user, loadingMoreNotifications, hasMoreNotifications]);
+  }, [user, loadingMoreNotifications, hasMoreNotifications, commitNotifState]);
 
   const refreshUnreadChatCount = useCallback(async () => {
     if (!user) {
@@ -147,11 +166,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user) {
-      setNotifications([]);
-      setUnreadCount(0);
+      commitNotifState({ notifications: [], unreadCount: 0 });
       setUnreadChatCount(0);
       setHasMoreNotifications(false);
       hasLoadedExtraPagesRef.current = false;
+      markingReadIdsRef.current.clear();
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
@@ -204,11 +223,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             const payload = JSON.parse(evt.data);
             if (payload?.event === 'notification:new' && payload.notification) {
               const incoming = payload.notification as NotificationItem;
-              setNotifications((prev) => {
-                if (prev.some((n) => n.id === incoming.id)) return prev;
-                return [incoming, ...prev];
+              const next = applyIncomingWsNotification(notifStateRef.current, incoming);
+              if (!next.added) {
+                return;
+              }
+              commitNotifState({
+                notifications: next.notifications,
+                unreadCount: next.unreadCount
               });
-              setUnreadCount((c) => c + 1);
               if (incoming.type !== 'new_message') {
                 showToast(incoming.title, 'info');
               }
@@ -267,23 +289,40 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         wsRef.current = null;
       }
     };
-  }, [user?.id, showToast]);
+  }, [user?.id, showToast, commitNotifState]);
 
   const markAsRead = async (id: number) => {
+    const existing = notifStateRef.current.notifications.find((n) => n.id === id);
+    if (existing && isDbFlagTrue(existing.is_read)) {
+      return;
+    }
+    if (markingReadIdsRef.current.has(id)) {
+      return;
+    }
+    markingReadIdsRef.current.add(id);
     try {
       await api.patch(`/notifications/${id}/read`);
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
-      setUnreadCount((c) => Math.max(0, c - 1));
+      const next = applyMarkNotificationRead(notifStateRef.current, id);
+      if (next.changed) {
+        commitNotifState({
+          notifications: next.notifications,
+          unreadCount: next.unreadCount
+        });
+      }
     } catch {
       // Ignore
+    } finally {
+      markingReadIdsRef.current.delete(id);
     }
   };
 
   const markAllAsRead = async () => {
     try {
       await api.patch('/notifications/read-all');
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
-      setUnreadCount(0);
+      commitNotifState({
+        notifications: notifStateRef.current.notifications.map((n) => ({ ...n, is_read: 1 })),
+        unreadCount: 0
+      });
     } catch {
       // Ignore
     }
@@ -292,12 +331,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const deleteNotification = async (id: number) => {
     try {
       await api.delete(`/notifications/${id}`);
-      setNotifications((prev) => {
-        const target = prev.find((n) => n.id === id);
-        if (target && !isDbFlagTrue(target.is_read)) {
-          setUnreadCount((c) => Math.max(0, c - 1));
-        }
-        return prev.filter((n) => n.id !== id);
+      const prev = notifStateRef.current;
+      const target = prev.notifications.find((n) => n.id === id);
+      const nextUnreadCount =
+        target && !isDbFlagTrue(target.is_read) ? Math.max(0, prev.unreadCount - 1) : prev.unreadCount;
+      commitNotifState({
+        notifications: prev.notifications.filter((n) => n.id !== id),
+        unreadCount: nextUnreadCount
       });
     } catch {
       // Ignore

@@ -67,6 +67,18 @@ import {
   toUtcIsoString,
   resolveRideSearchDateBounds
 } from '../server/src/utils/dateTime.ts';
+import { buildQuickEditRidePayload } from '../src/utils/rideQuickEdit.ts';
+import {
+  EMPTY_RIDE_SEARCH_FILTERS,
+  parseRideSearchParams,
+  buildRideSearchUrlParams,
+  buildRideSearchApiParams
+} from '../src/utils/rideSearchParams.ts';
+import {
+  applyIncomingWsNotification,
+  applyMarkNotificationRead
+} from '../src/utils/notificationState.ts';
+import { shouldShowRequestDetailsLoading } from '../src/utils/requestDetailsLoading.ts';
 
 let passedTests = 0;
 let totalTests = 0;
@@ -4993,6 +5005,195 @@ async function runTests() {
     assert(
       (p30Notif1Rows as any[]).length === 0 && (p30Notif2Rows as any[]).length === 1,
       'Ride status cancellation notifies active pending/accepted passengers without spamming already self-cancelled passengers'
+    );
+
+    // =========================================================================
+    // PHASE 31: Final 4 Medium-Severity Regression Tests
+    // =========================================================================
+    console.log('\n--- Phase 31: 4 Medium-Severity Fixes Regression Suite ---');
+
+    // 1. MyRidesPage quick-edit payload & coordinate/distance preservation
+    const p31DepIso = new Date(Date.now() + 96 * 3600000).toISOString();
+    const p31QuickPayload = buildQuickEditRidePayload({
+      departureIso: p31DepIso,
+      seatsTotal: 3,
+      vehicleType: 'car',
+      fare: 220,
+      note: '  AC car via Birulia  '
+    });
+    assert(
+      !('pickup_name' in p31QuickPayload) &&
+        !('dest_name' in p31QuickPayload) &&
+        !('pickup_lat' in p31QuickPayload) &&
+        !('pickup_lng' in p31QuickPayload) &&
+        !('dest_lat' in p31QuickPayload) &&
+        !('dest_lng' in p31QuickPayload) &&
+        p31QuickPayload.fare === 220 &&
+        p31QuickPayload.seats_total === 3 &&
+        p31QuickPayload.note === 'AC car via Birulia',
+      'buildQuickEditRidePayload excludes route names/coordinates and trims note'
+    );
+
+    const p31BlankNotePayload = buildQuickEditRidePayload({
+      departureIso: p31DepIso,
+      seatsTotal: 2,
+      vehicleType: 'bike',
+      fare: 150,
+      note: '   '
+    });
+    assert(p31BlankNotePayload.note === null, 'buildQuickEditRidePayload normalizes whitespace-only note to null');
+
+    const p31CreateRideCall = await callController(createRide, {
+      user: { id: 2, name: 'Tanvir Ahmed', role: 'student', driver_status: 'approved' },
+      body: {
+        pickup_name: 'DIU Smart City Gate',
+        pickup_lat: 23.8768,
+        pickup_lng: 90.3202,
+        dest_name: 'Mirpur 10 Circle',
+        dest_lat: 23.8069,
+        dest_lng: 90.3687,
+        departure_time: p31DepIso,
+        fare: 180,
+        seats_total: 3,
+        vehicle_type: 'car',
+        note: 'Original note'
+      }
+    });
+    const p31RideId = Number(p31CreateRideCall.body?.rideId);
+    const p31BeforeDetail: any = await (await fetch(`${baseUrl}/rides/${p31RideId}`)).json();
+    const p31NewDepIso = new Date(Date.now() + 98 * 3600000).toISOString();
+    const p31UpdateRes = await fetch(`${baseUrl}/rides/${p31RideId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: driverLogin.cookie },
+      body: JSON.stringify(
+        buildQuickEditRidePayload({
+          departureIso: p31NewDepIso,
+          seatsTotal: 4,
+          vehicleType: 'car',
+          fare: 210,
+          note: 'Updated quick-edit note'
+        })
+      )
+    });
+    const p31AfterDetail: any = await (await fetch(`${baseUrl}/rides/${p31RideId}`)).json();
+    assert(
+      p31UpdateRes.status === 200 &&
+        Number(p31AfterDetail.ride?.fare) === 210 &&
+        Number(p31AfterDetail.ride?.seats_total) === 4 &&
+        p31AfterDetail.ride?.note === 'Updated quick-edit note' &&
+        p31AfterDetail.ride?.pickup_name === p31BeforeDetail.ride?.pickup_name &&
+        p31AfterDetail.ride?.dest_name === p31BeforeDetail.ride?.dest_name &&
+        Number(p31AfterDetail.ride?.pickup_lat) === Number(p31BeforeDetail.ride?.pickup_lat) &&
+        Number(p31AfterDetail.ride?.pickup_lng) === Number(p31BeforeDetail.ride?.pickup_lng) &&
+        Number(p31AfterDetail.ride?.dest_lat) === Number(p31BeforeDetail.ride?.dest_lat) &&
+        Number(p31AfterDetail.ride?.dest_lng) === Number(p31BeforeDetail.ride?.dest_lng) &&
+        Number(p31AfterDetail.ride?.distance_km) === Number(p31BeforeDetail.ride?.distance_km),
+      'Quick-edit PUT /api/rides/:id updates editable fields while preserving location names, coordinates, and distance_km'
+    );
+
+    // 2. SearchRidesPage URL searchParams synchronization (initial, back/forward, reset)
+    const p31Url1 = new URLSearchParams('pickup=Mirpur%2010&max_fare=120&vehicle_type=bike');
+    const p31Parsed1 = parseRideSearchParams(p31Url1);
+    assert(
+      p31Parsed1.pickup === 'Mirpur 10' &&
+        p31Parsed1.destination === '' &&
+        p31Parsed1.maxFare === '120' &&
+        p31Parsed1.vehicleType === 'bike',
+      'parseRideSearchParams hydrates active URL filters accurately'
+    );
+
+    const p31Url2 = new URLSearchParams('destination=Uttara&date=2026-12-10&min_seats=2');
+    const p31Parsed2 = parseRideSearchParams(p31Url2);
+    const p31Api2 = buildRideSearchApiParams(p31Parsed2, { limit: 50, offset: 0 });
+    assert(
+      p31Parsed2.pickup === '' &&
+        p31Parsed2.maxFare === '' &&
+        p31Parsed2.vehicleType === '' &&
+        p31Parsed2.destination === 'Uttara' &&
+        p31Parsed2.date === '2026-12-10' &&
+        p31Parsed2.minSeats === '2' &&
+        !('pickup' in p31Api2) &&
+        !('max_fare' in p31Api2) &&
+        p31Api2.destination === 'Uttara' &&
+        typeof p31Api2.date_start === 'string' &&
+        typeof p31Api2.date_end === 'string',
+      'URL navigation / Back-Forward updates parsed filters and API params without retaining stale values'
+    );
+
+    const p31BuiltResetUrl = buildRideSearchUrlParams(EMPTY_RIDE_SEARCH_FILTERS);
+    const p31BuiltCustomUrl = buildRideSearchUrlParams({
+      ...EMPTY_RIDE_SEARCH_FILTERS,
+      pickup: '  DIU  ',
+      maxFare: '150'
+    });
+    assert(
+      p31BuiltResetUrl.toString() === '' &&
+        p31BuiltCustomUrl.get('pickup') === 'DIU' &&
+        p31BuiltCustomUrl.get('max_fare') === '150' &&
+        !p31BuiltCustomUrl.has('destination'),
+      'buildRideSearchUrlParams serializes trimmed active filters and clears all params on reset'
+    );
+
+    // 3. NotificationContext duplicate WS notifications & repeated markAsRead guard
+    const p31Notif1 = {
+      id: 901,
+      user_id: 5,
+      type: 'booking_request',
+      title: 'New request',
+      message: 'A student requested a seat',
+      link: '/requests',
+      is_read: 0,
+      created_at: new Date().toISOString()
+    };
+    const p31NotifAlreadyRead = {
+      id: 902,
+      user_id: 5,
+      type: 'ride_update',
+      title: 'Already read',
+      message: 'Read notification',
+      link: '/rides',
+      is_read: 1,
+      created_at: new Date().toISOString()
+    };
+
+    const p31State0 = { notifications: [], unreadCount: 0 };
+    const p31State1 = applyIncomingWsNotification(p31State0, p31Notif1);
+    const p31StateDup = applyIncomingWsNotification(p31State1, { ...p31Notif1 });
+    const p31StateReadPush = applyIncomingWsNotification(p31StateDup, p31NotifAlreadyRead);
+    assert(
+      p31State1.added === true &&
+        p31State1.unreadCount === 1 &&
+        p31StateDup.added === false &&
+        p31StateDup.notifications.length === 1 &&
+        p31StateDup.unreadCount === 1 &&
+        p31StateReadPush.added === true &&
+        p31StateReadPush.notifications.length === 2 &&
+        p31StateReadPush.unreadCount === 1,
+      'applyIncomingWsNotification ignores duplicate IDs and avoids incrementing unreadCount for duplicates or pre-read notifications'
+    );
+
+    const p31MarkFirst = applyMarkNotificationRead(p31StateReadPush, 901);
+    const p31MarkSecond = applyMarkNotificationRead(p31MarkFirst, 901);
+    const p31MarkMissing = applyMarkNotificationRead({ notifications: [], unreadCount: 0 }, 999);
+    assert(
+      p31MarkFirst.changed === true &&
+        p31MarkFirst.unreadCount === 0 &&
+        p31MarkFirst.notifications.find((n) => n.id === 901)?.is_read === 1 &&
+        p31MarkSecond.changed === false &&
+        p31MarkSecond.unreadCount === 0 &&
+        p31MarkMissing.changed === false &&
+        p31MarkMissing.unreadCount === 0,
+      'applyMarkNotificationRead decrements unreadCount once and ignores repeated or missing markAsRead calls without going negative'
+    );
+
+    // 4. PassengerRequestDetailsPage loading state guard (prevents stale closure spinner on refresh)
+    assert(
+      shouldShowRequestDetailsLoading(undefined, '42') === true &&
+        shouldShowRequestDetailsLoading('42', '42') === false &&
+        shouldShowRequestDetailsLoading('42', '99') === true &&
+        shouldShowRequestDetailsLoading(undefined, undefined) === false &&
+        shouldShowRequestDetailsLoading('42', undefined) === false,
+      'shouldShowRequestDetailsLoading shows spinner on initial/new request ID and skips spinner on post-action refresh of same ID'
     );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

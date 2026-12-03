@@ -30,6 +30,7 @@ import Spinner from '../components/Spinner.tsx';
 import Modal from '../components/Modal.tsx';
 import EmptyState from '../components/EmptyState.tsx';
 import { isDbFlagTrue } from '../utils/boolean.ts';
+import { shouldShowRequestDetailsLoading } from '../utils/requestDetailsLoading.ts';
 
 function toLocalDateTimeParts(iso: string | undefined): { date: string; time: string } {
   if (!iso) return { date: '', time: '' };
@@ -94,6 +95,7 @@ export const PassengerRequestDetailsPage: React.FC = () => {
   const [openingChat, setOpeningChat] = useState(false);
   const fetchSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const loadedRequestIdRef = useRef<string | undefined>(undefined);
 
   const fetchDetails = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
@@ -101,13 +103,16 @@ export const PassengerRequestDetailsPage: React.FC = () => {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setLoading((prev) => (prev || !request ? true : prev));
+    setLoading((prev) =>
+      prev || shouldShowRequestDetailsLoading(loadedRequestIdRef.current, id) ? true : prev
+    );
     setAccessError(null);
     try {
       const res = await api.get(`/passenger-requests/${id}`, { signal: controller.signal });
       if (seq !== fetchSeqRef.current) return;
       if (res.data?.success) {
         const pr: PassengerRequest = res.data.request;
+        loadedRequestIdRef.current = id;
         setRequest(pr);
         setOffers(res.data.offers || []);
         setMyOffer(res.data.myOffer || null);
@@ -146,12 +151,12 @@ export const PassengerRequestDetailsPage: React.FC = () => {
   }, [id]);
 
   useEffect(() => {
-    setLoading(true);
+    setLoading(shouldShowRequestDetailsLoading(loadedRequestIdRef.current, id));
     fetchDetails();
     return () => {
       abortRef.current?.abort();
     };
-  }, [fetchDetails]);
+  }, [fetchDetails, id]);
 
   const handleOpenChat = async (rideId: number) => {
     setOpeningChat(true);

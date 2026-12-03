@@ -30,6 +30,7 @@ import RateUserModal from '../components/RateUserModal.tsx';
 import ReportUserModal from '../components/ReportUserModal.tsx';
 import { isDbFlagTrue } from '../utils/boolean.ts';
 import { isValidRideFare } from '../utils/validators.ts';
+import { buildQuickEditRidePayload } from '../utils/rideQuickEdit.ts';
 
 function toLocalDateTimeInputValue(isoString: string): string {
   const date = new Date(isoString);
@@ -64,10 +65,8 @@ export const MyRidesPage: React.FC = () => {
   const reqModalSeqRef = useRef(0);
   const reqModalAbortRef = useRef<AbortController | null>(null);
 
-  // Edit Ride Modal State (full fields supported by PUT /api/rides/:id)
+  // Edit Ride Modal State (non-route fields supported by quick-edit modal)
   const [editingRide, setEditingRide] = useState<Ride | null>(null);
-  const [editPickupName, setEditPickupName] = useState('');
-  const [editDestName, setEditDestName] = useState('');
   const [editDepartureLocal, setEditDepartureLocal] = useState('');
   const [editSeatsTotal, setEditSeatsTotal] = useState('1');
   const [editVehicleType, setEditVehicleType] = useState<'bike' | 'car'>('bike');
@@ -334,8 +333,6 @@ export const MyRidesPage: React.FC = () => {
 
   const openEditModal = (ride: Ride) => {
     setEditingRide(ride);
-    setEditPickupName(ride.pickup_name);
-    setEditDestName(ride.dest_name);
     setEditDepartureLocal(toLocalDateTimeInputValue(ride.departure_time));
     setEditSeatsTotal(String(ride.seats_total));
     setEditVehicleType(ride.vehicle_type);
@@ -361,15 +358,14 @@ export const MyRidesPage: React.FC = () => {
 
     setSavingEdit(true);
     try {
-      const res = await api.put(`/rides/${editingRide.id}`, {
-        pickup_name: editPickupName.trim(),
-        dest_name: editDestName.trim(),
-        departure_time: parsedDep.toISOString(),
-        seats_total: Number(editSeatsTotal),
-        vehicle_type: editVehicleType,
+      const payload = buildQuickEditRidePayload({
+        departureIso: parsedDep.toISOString(),
+        seatsTotal: Number(editSeatsTotal),
+        vehicleType: editVehicleType,
         fare: parsedFare,
-        note: editNote.trim() || null
+        note: editNote
       });
+      const res = await api.put(`/rides/${editingRide.id}`, payload);
       if (res.data?.success) {
         showToast('Ride details updated.', 'success');
         setEditingRide(null);
@@ -778,30 +774,33 @@ export const MyRidesPage: React.FC = () => {
         preventClose={savingEdit}
       >
         <form onSubmit={handleSaveEdit} className="space-y-3.5 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-bold text-[#222B42] dark:text-[#F1F4FC] mb-1">Pickup Name</label>
-              <input
-                type="text"
-                required
-                minLength={2}
-                value={editPickupName}
-                onChange={(e) => setEditPickupName(e.target.value)}
-                className="w-full px-3 py-2 bg-white dark:bg-[#24334B] text-[#222B42] dark:text-[#F1F4FC] border border-[#D4DAE7] dark:border-[#34445E] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#515FC5] dark:focus:ring-[#818CF8]"
-              />
-            </div>
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-[#222B42] dark:text-[#F1F4FC] mb-1">Pickup Location</label>
+                <input
+                  type="text"
+                  readOnly
+                  aria-readonly="true"
+                  value={editingRide?.pickup_name || ''}
+                  className="w-full px-3 py-2 bg-[#E8ECF4]/70 dark:bg-[#172235] text-[#626E86] dark:text-[#B0BCD0] border border-[#D4DAE7] dark:border-[#34445E] rounded-xl cursor-not-allowed focus:outline-hidden"
+                />
+              </div>
 
-            <div>
-              <label className="block font-bold text-[#222B42] dark:text-[#F1F4FC] mb-1">Destination Name</label>
-              <input
-                type="text"
-                required
-                minLength={2}
-                value={editDestName}
-                onChange={(e) => setEditDestName(e.target.value)}
-                className="w-full px-3 py-2 bg-white dark:bg-[#24334B] text-[#222B42] dark:text-[#F1F4FC] border border-[#D4DAE7] dark:border-[#34445E] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#515FC5] dark:focus:ring-[#818CF8]"
-              />
+              <div>
+                <label className="block font-bold text-[#222B42] dark:text-[#F1F4FC] mb-1">Destination Location</label>
+                <input
+                  type="text"
+                  readOnly
+                  aria-readonly="true"
+                  value={editingRide?.dest_name || ''}
+                  className="w-full px-3 py-2 bg-[#E8ECF4]/70 dark:bg-[#172235] text-[#626E86] dark:text-[#B0BCD0] border border-[#D4DAE7] dark:border-[#34445E] rounded-xl cursor-not-allowed focus:outline-hidden"
+                />
+              </div>
             </div>
+            <p className="text-[11px] text-[#626E86] dark:text-[#B0BCD0]">
+              Pickup and destination are read-only here to keep map coordinates and trip distance accurate.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

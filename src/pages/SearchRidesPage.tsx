@@ -21,18 +21,26 @@ import Skeleton from '../components/Skeleton.tsx';
 import EmptyState from '../components/EmptyState.tsx';
 import { createResilientTileLayer, ResilientTileLayerHandle } from '../utils/mapConfig.ts';
 import { useTheme } from '../context/ThemeContext.tsx';
+import {
+  EMPTY_RIDE_SEARCH_FILTERS,
+  RideSearchFilters,
+  parseRideSearchParams,
+  buildRideSearchUrlParams,
+  buildRideSearchApiParams
+} from '../utils/rideSearchParams.ts';
 
 export const SearchRidesPage: React.FC = () => {
   const { isDark } = useTheme();
   const [searchParams, setSearchParams] = useSearchParams();
+  const initialFilters = parseRideSearchParams(searchParams);
 
-  // Filter states
-  const [pickup, setPickup] = useState(searchParams.get('pickup') || '');
-  const [destination, setDestination] = useState(searchParams.get('destination') || '');
-  const [date, setDate] = useState(searchParams.get('date') || '');
-  const [maxFare, setMaxFare] = useState(searchParams.get('max_fare') || '');
-  const [minSeats, setMinSeats] = useState(searchParams.get('min_seats') || '');
-  const [vehicleType, setVehicleType] = useState(searchParams.get('vehicle_type') || '');
+  // Filter states (kept synchronized with URL searchParams)
+  const [pickup, setPickup] = useState(initialFilters.pickup);
+  const [destination, setDestination] = useState(initialFilters.destination);
+  const [date, setDate] = useState(initialFilters.date);
+  const [maxFare, setMaxFare] = useState(initialFilters.maxFare);
+  const [minSeats, setMinSeats] = useState(initialFilters.minSeats);
+  const [vehicleType, setVehicleType] = useState(initialFilters.vehicleType);
 
   const [rides, setRides] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
@@ -56,7 +64,7 @@ export const SearchRidesPage: React.FC = () => {
   const tileLayerRef = useRef<ResilientTileLayerHandle | null>(null);
   const userLocationMarkerRef = useRef<L.Marker | null>(null);
 
-  const fetchRides = async (append = false) => {
+  const fetchRides = async (append = false, explicitFilters?: RideSearchFilters) => {
     const seq = ++fetchSeqRef.current;
     if (!append) {
       fetchAbortRef.current?.abort();
@@ -71,26 +79,11 @@ export const SearchRidesPage: React.FC = () => {
     }
     setError(null);
     try {
-      const params: any = {
+      const activeFilters = explicitFilters ?? parseRideSearchParams(searchParams);
+      const params = buildRideSearchApiParams(activeFilters, {
         limit: 50,
         offset: append ? rides.length : 0
-      };
-      if (pickup.trim()) params.pickup = pickup.trim();
-      if (destination.trim()) params.destination = destination.trim();
-      if (date) {
-        params.date = date;
-        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-        if (match) {
-          const y = Number(match[1]);
-          const m = Number(match[2]);
-          const d = Number(match[3]);
-          params.date_start = new Date(y, m - 1, d, 0, 0, 0, 0).toISOString();
-          params.date_end = new Date(y, m - 1, d + 1, 0, 0, 0, 0).toISOString();
-        }
-      }
-      if (maxFare) params.max_fare = maxFare;
-      if (minSeats) params.min_seats = minSeats;
-      if (vehicleType) params.vehicle_type = vehicleType;
+      });
 
       const res = await api.get('/rides', { params, signal: controller.signal });
       if (seq !== fetchSeqRef.current) return;
@@ -122,7 +115,14 @@ export const SearchRidesPage: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchRides(false);
+    const synced = parseRideSearchParams(searchParams);
+    setPickup(synced.pickup);
+    setDestination(synced.destination);
+    setDate(synced.date);
+    setMaxFare(synced.maxFare);
+    setMinSeats(synced.minSeats);
+    setVehicleType(synced.vehicleType);
+    fetchRides(false, synced);
     return () => {
       fetchAbortRef.current?.abort();
     };
@@ -130,14 +130,20 @@ export const SearchRidesPage: React.FC = () => {
 
   const handleFilterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const newParams = new URLSearchParams();
-    if (pickup) newParams.set('pickup', pickup);
-    if (destination) newParams.set('destination', destination);
-    if (date) newParams.set('date', date);
-    if (maxFare) newParams.set('max_fare', maxFare);
-    if (minSeats) newParams.set('min_seats', minSeats);
-    if (vehicleType) newParams.set('vehicle_type', vehicleType);
-    setSearchParams(newParams);
+    const nextFilters: RideSearchFilters = {
+      pickup,
+      destination,
+      date,
+      maxFare,
+      minSeats,
+      vehicleType
+    };
+    const newParams = buildRideSearchUrlParams(nextFilters);
+    if (newParams.toString() === searchParams.toString()) {
+      fetchRides(false, nextFilters);
+    } else {
+      setSearchParams(newParams);
+    }
   };
 
   const handleReset = () => {
@@ -147,7 +153,11 @@ export const SearchRidesPage: React.FC = () => {
     setMaxFare('');
     setMinSeats('');
     setVehicleType('');
-    setSearchParams({});
+    if (searchParams.toString() === '') {
+      fetchRides(false, EMPTY_RIDE_SEARCH_FILTERS);
+    } else {
+      setSearchParams({});
+    }
   };
 
   useEffect(() => {
