@@ -2,10 +2,13 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <!-- Basic document configuration -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#111827" />
+    <meta name="color-scheme" content="light dark" />
 
+    <!-- Primary page information -->
     <title>Campus Ride Sharing Portal | DIU</title>
 
     <meta
@@ -21,6 +24,7 @@
     <meta name="author" content="Campus Ride Sharing Portal" />
     <meta name="robots" content="index, follow" />
 
+    <!-- Open Graph metadata for social media sharing -->
     <meta property="og:title" content="Campus Ride Sharing Portal | DIU" />
     <meta
       property="og:description"
@@ -29,6 +33,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Campus Ride Sharing Portal" />
 
+    <!-- Twitter sharing metadata -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Campus Ride Sharing Portal | DIU" />
     <meta
@@ -36,6 +41,7 @@
       content="A smarter way for DIU students to travel together."
     />
 
+    <!-- Optimize external resource connections -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link
       rel="preconnect"
@@ -43,11 +49,13 @@
       crossorigin
     />
 
+    <!-- Application typography -->
     <link
       href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
 
+    <!-- Leaflet map stylesheet -->
     <link
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -55,6 +63,7 @@
       crossorigin=""
     />
 
+    <!-- Apply the saved theme before the application renders -->
     <script>
       (function () {
         try {
@@ -77,8 +86,10 @@
   </head>
 
   <body>
+    <!-- React application mounting point -->
     <div id="root"></div>
 
+    <!-- Load the main application entry point -->
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
