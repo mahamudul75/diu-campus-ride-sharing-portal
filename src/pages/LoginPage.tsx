@@ -47,7 +47,7 @@ export const LoginPage: React.FC = () => {
           </div>
           <h2 className="text-xl font-black text-[#222B42] dark:text-[#F1F4FC] tracking-tight">Student Sign In</h2>
           <p className="text-xs text-[#626E86] dark:text-[#B0BCD0]">
-            Use your DIU student credentials to sign in.
+            Use your DIU student to sign in.
           </p>
         </div>
 
