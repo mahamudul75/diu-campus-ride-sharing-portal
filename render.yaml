@@ -1,19 +1,37 @@
+
+# Render deployment configuration for DIU Campus Ride Sharing Portal.
+
 services:
   - type: web
     name: diu-campus-ride-sharing-portal
     runtime: node
     region: singapore
     plan: free
+
+    # Install dependencies and generate the production frontend build.
     buildCommand: npm install --include=dev && npm run build
+
+    # Start the Express server in production mode.
     startCommand: npm start
+
+    # Render uses this endpoint to monitor application health.
     healthCheckPath: /api/live
+
+    # Environment variables required by the production application.
     envVars:
+      # Application runtime environment.
       - key: NODE_ENV
         value: production
+
+      # Node.js version used by the deployment environment.
       - key: NODE_VERSION
         value: 22.23.2
+
+      # Generate a secure JWT secret through Render.
       - key: JWT_SECRET
         generateValue: true
+
+      # TiDB Cloud database connection settings.
       - key: DB_HOST
         sync: false
       - key: DB_PORT
@@ -24,6 +42,8 @@ services:
         sync: false
       - key: DB_NAME
         value: diu_campus_ride_sharing
+
+      # Public application URL and secure cookie configuration.
       - key: APP_URL
         sync: false
       - key: COOKIE_SECURE
