@@ -1,28 +1,44 @@
+
 {
   "compilerOptions": {
+    // JavaScript language target and class field behavior.
     "target": "ES2022",
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
+
+    // Module system and module resolution strategy.
     "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+
+    // Type definitions and supported platform libraries.
     "types": ["vite/client"],
     "lib": [
       "ES2022",
       "DOM",
       "DOM.Iterable"
     ],
-    "skipLibCheck": true,
-    "moduleResolution": "bundler",
-    "isolatedModules": true,
-    "moduleDetection": "force",
+
+    // TypeScript and JavaScript compatibility settings.
     "allowJs": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+
+    // React JSX transformation.
     "jsx": "react-jsx",
+
+    // Short import alias configuration.
     "paths": {
       "@/*": [
         "./*"
       ]
     },
-    "allowImportingTsExtensions": true,
+
+    // Run type checking without generating output files.
     "noEmit": true
   },
+
+  // Exclude generated production build files.
   "exclude": ["dist"]
 }
