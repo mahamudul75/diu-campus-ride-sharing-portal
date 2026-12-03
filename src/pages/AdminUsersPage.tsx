@@ -180,7 +180,7 @@ export const AdminUsersPage: React.FC = () => {
   };
 
   const handleToggleVerify = async (u: User) => {
-    if (verifyingUserId === u.id) return;
+    if (u.role === 'admin' || verifyingUserId === u.id) return;
     setVerifyingUserId(u.id);
     try {
       const nextState = isDbFlagTrue(u.student_verified) ? 0 : 1;
@@ -367,7 +367,13 @@ export const AdminUsersPage: React.FC = () => {
 
                         {/* Driver Status */}
                         <td className="py-3 px-4">
-                          <StatusBadge status={u.driver_status} size="sm" />
+                          {u.role === 'admin' ? (
+                            <span className="text-[10px] font-mono text-[#626E86] dark:text-[#B0BCD0]">
+                              N/A (Admin)
+                            </span>
+                          ) : (
+                            <StatusBadge status={u.driver_status} size="sm" />
+                          )}
                         </td>
 
                         {/* Vehicle */}
@@ -390,10 +396,22 @@ export const AdminUsersPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleToggleVerify(u)}
-                              disabled={verifyingUserId === u.id}
-                              aria-label={isDbFlagTrue(u.student_verified) ? 'Remove Student Verification' : 'Verify DIU Student'}
-                              title={isDbFlagTrue(u.student_verified) ? 'Remove Student Verification' : 'Verify DIU Student'}
-                              className={`p-1.5 rounded-lg border transition-colors cursor-pointer disabled:opacity-40 ${
+                              disabled={verifyingUserId === u.id || u.role === 'admin'}
+                              aria-label={
+                                u.role === 'admin'
+                                  ? 'Admin accounts do not receive student verification badges'
+                                  : isDbFlagTrue(u.student_verified)
+                                  ? 'Remove Student Verification'
+                                  : 'Verify DIU Student'
+                              }
+                              title={
+                                u.role === 'admin'
+                                  ? 'Admin accounts do not receive student verification badges'
+                                  : isDbFlagTrue(u.student_verified)
+                                  ? 'Remove Student Verification'
+                                  : 'Verify DIU Student'
+                              }
+                              className={`p-1.5 rounded-lg border transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
                                 isDbFlagTrue(u.student_verified)
                                   ? 'bg-[#DDE2FA]/70 dark:bg-[#24334B] text-[#515FC5] dark:text-[#818CF8] border-[#515FC5]/30 dark:border-[#818CF8]/30'
                                   : 'bg-white dark:bg-[#24334B] text-[#626E86] dark:text-[#B0BCD0] border-[#D4DAE7] dark:border-[#34445E] hover:text-[#515FC5]'

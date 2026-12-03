@@ -1254,14 +1254,17 @@ async function executeMemoryQuery(sql: string, params: any[] = []): Promise<[any
       ];
     }
 
-    if (lower.includes('sum(case when driver_status') || (lower.includes('count(*)') && lower.includes('from users'))) {
+    if (lower.includes('from users') && (lower.includes('sum(case when') || lower.includes('approved_drivers'))) {
+      const scopedUsers = lower.includes("role = 'student'")
+        ? memoryStore.users.filter((u) => u.role === 'student')
+        : memoryStore.users;
       return [
         [
           {
-            total_users: memoryStore.users.length,
-            approved_drivers: memoryStore.users.filter((u) => u.driver_status === 'approved').length,
-            pending_drivers: memoryStore.users.filter((u) => u.driver_status === 'pending').length,
-            verified_students: memoryStore.users.filter((u) => u.student_verified === 1).length,
+            total_users: scopedUsers.length,
+            approved_drivers: scopedUsers.filter((u) => u.driver_status === 'approved').length,
+            pending_drivers: scopedUsers.filter((u) => u.driver_status === 'pending').length,
+            verified_students: scopedUsers.filter((u) => u.student_verified === 1).length,
             total_rides: memoryStore.rides.length,
             total_requests: memoryStore.requests.length
           }
@@ -1277,6 +1280,7 @@ async function executeMemoryQuery(sql: string, params: any[] = []): Promise<[any
         const passenger = memoryStore.users.find((u) => u.id === req.passenger_id);
         const driver = ride ? memoryStore.users.find((u) => u.id === ride.driver_id) : null;
 
+
         return {
           id: req.id,
           ride_id: req.ride_id,
@@ -1286,7 +1290,7 @@ async function executeMemoryQuery(sql: string, params: any[] = []): Promise<[any
           created_at: req.created_at,
           updated_at: req.updated_at,
           passenger_name: passenger?.name,
-          passenger_email: passenger?.email,
+          passenger_email: passenger?.email || '',
           passenger_phone: passenger?.phone,
           passenger_student_id: passenger?.student_id,
           pickup_name: ride?.pickup_name,
@@ -1351,6 +1355,7 @@ async function executeMemoryQuery(sql: string, params: any[] = []): Promise<[any
       let filtered = [...memoryStore.users];
 
       if (lower.includes('where')) {
+        const studentOnly = lower.includes("role = 'student'");
         if (lower.includes('student_id = ?')) {
           filtered = filtered.filter((u) => u.student_id.toLowerCase() === String(params[0]).toLowerCase());
         } else if (lower.includes('email = ?')) {
@@ -1362,6 +1367,8 @@ async function executeMemoryQuery(sql: string, params: any[] = []): Promise<[any
           filtered = filtered.filter((u) => idSet.has(u.id));
         } else if (lower.includes("role = 'admin' and is_blocked = 0")) {
           filtered = filtered.filter((u) => u.role === 'admin' && !u.is_blocked);
+        } else if (lower.includes("role = 'admin'")) {
+          filtered = filtered.filter((u) => u.role === 'admin');
         } else if (lower.includes("driver_status = 'approved'")) {
           let uIdx = 0;
           filtered = filtered.filter((u) => u.driver_status === 'approved');
@@ -1390,6 +1397,9 @@ async function executeMemoryQuery(sql: string, params: any[] = []): Promise<[any
               u.email.toLowerCase().includes(queryTerm) ||
               u.student_id.toLowerCase().includes(queryTerm)
           );
+        }
+        if (studentOnly) {
+          filtered = filtered.filter((u) => u.role === 'student');
         }
       }
 
@@ -2424,6 +2434,62 @@ export async function addTestMessageRecordForTesting(msg: {
     created_at: msg.created_at
   });
   return id;
+}
+
+export async function addTestAdminUserForTesting(admin: {
+  student_id: string;
+  name: string;
+  email: string;
+  phone: string;
+  password_plain: string;
+  driver_status?: 'none' | 'pending' | 'approved' | 'rejected';
+}): Promise<number> {
+  if (process.env.NODE_ENV === 'production' || !useFallback) {
+    throw new Error('addTestAdminUserForTesting is only available when isolated test memory DB is active.');
+  }
+  await initMemoryStore();
+  const passwordHash = await bcrypt.hash(admin.password_plain, 10);
+  const id = memoryStore.nextUserId++;
+  memoryStore.users.push({
+    id,
+    student_id: admin.student_id,
+    name: admin.name,
+    email: admin.email.toLowerCase(),
+    phone: admin.phone,
+    password_hash: passwordHash,
+    role: 'admin',
+    driver_status: admin.driver_status ?? 'none',
+    vehicle_type: null,
+    vehicle_model: null,
+    vehicle_plate: null,
+    email_verified: 1,
+    student_verified: 0,
+    avatar_url: null,
+    show_phone_to_accepted: 0,
+    bio: null,
+    is_blocked: 0,
+    created_at: new Date().toISOString()
+  });
+  return id;
+}
+
+export async function setTestUserDriverStatusForTesting(
+  userId: number,
+  driverStatus: 'none' | 'pending' | 'approved' | 'rejected',
+  vehicle?: { vehicle_type: 'bike' | 'car' | null; vehicle_model: string | null; vehicle_plate: string | null }
+): Promise<void> {
+  if (process.env.NODE_ENV === 'production' || !useFallback) {
+    throw new Error('setTestUserDriverStatusForTesting is only available when isolated test memory DB is active.');
+  }
+  await initMemoryStore();
+  const user = memoryStore.users.find((u) => u.id === userId);
+  if (!user) return;
+  user.driver_status = driverStatus;
+  if (vehicle) {
+    user.vehicle_type = vehicle.vehicle_type;
+    user.vehicle_model = vehicle.vehicle_model;
+    user.vehicle_plate = vehicle.vehicle_plate;
+  }
 }
 
 function isNonTransientDbConfigError(err: any): boolean {

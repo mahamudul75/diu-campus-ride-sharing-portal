@@ -205,6 +205,27 @@ export function requireAdmin(
   next();
 }
 
+export function requireStudent(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  if (!req.user) {
+    res.status(401).json({ success: false, message: 'Authentication required.' });
+    return;
+  }
+
+  if (req.user.role !== 'student') {
+    res.status(403).json({
+      success: false,
+      message: 'Access denied: Only DIU student accounts can perform this action.'
+    });
+    return;
+  }
+
+  next();
+}
+
 export function requireApprovedDriver(
   req: AuthRequest,
   res: Response,
@@ -215,7 +236,7 @@ export function requireApprovedDriver(
     return;
   }
 
-  if (req.user.driver_status !== 'approved') {
+  if (req.user.role !== 'student' || req.user.driver_status !== 'approved') {
     res.status(403).json({
       success: false,
       message: 'Access denied: Only approved DIU student drivers can perform this action.'

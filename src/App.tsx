@@ -99,7 +99,7 @@ export default function App() {
                     <Route
                       path="/dashboard"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <DashboardPage />
                         </ProtectedRoute>
                       }
@@ -107,7 +107,7 @@ export default function App() {
                     <Route
                       path="/requests"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <MyRequestsPage />
                         </ProtectedRoute>
                       }
@@ -115,7 +115,7 @@ export default function App() {
                     <Route
                       path="/passenger-requests"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <PassengerRequestsListPage />
                         </ProtectedRoute>
                       }
@@ -123,7 +123,7 @@ export default function App() {
                     <Route
                       path="/passenger-requests/create"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <PostPassengerRequestPage />
                         </ProtectedRoute>
                       }
@@ -131,7 +131,7 @@ export default function App() {
                     <Route
                       path="/passenger-requests/:id"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <PassengerRequestDetailsPage />
                         </ProtectedRoute>
                       }
@@ -139,7 +139,7 @@ export default function App() {
                     <Route
                       path="/become-driver"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <BecomeDriverPage />
                         </ProtectedRoute>
                       }
@@ -163,7 +163,7 @@ export default function App() {
                     <Route
                       path="/messages"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <MessagesPage />
                         </ProtectedRoute>
                       }
@@ -171,7 +171,7 @@ export default function App() {
                     <Route
                       path="/safety"
                       element={
-                        <ProtectedRoute>
+                        <ProtectedRoute requireStudent={true}>
                           <SafetyPage />
                         </ProtectedRoute>
                       }

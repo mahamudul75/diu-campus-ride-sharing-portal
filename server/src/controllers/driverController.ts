@@ -10,6 +10,14 @@ export async function applyForDriver(req: AuthRequest, res: Response): Promise<v
     return;
   }
 
+  if (req.user.role !== 'student') {
+    res.status(403).json({
+      success: false,
+      message: 'Access denied: Only DIU student accounts can apply as drivers.'
+    });
+    return;
+  }
+
   const { vehicle_type, vehicle_model, vehicle_plate } = req.body ?? {};
 
   if (!isNonEmptyString(vehicle_model, 2, 100) || !isNonEmptyString(vehicle_plate, 3, 50)) {
@@ -55,7 +63,7 @@ export async function applyForDriver(req: AuthRequest, res: Response): Promise<v
     await conn.beginTransaction();
     txActive = true;
 
-    const [statusRows] = await conn.query('SELECT driver_status FROM users WHERE id = ? FOR UPDATE', [
+    const [statusRows] = await conn.query('SELECT role, driver_status FROM users WHERE id = ? FOR UPDATE', [
       req.user.id
     ]);
     const currentUser = Array.isArray(statusRows) && statusRows.length > 0 ? (statusRows[0] as any) : null;
@@ -63,6 +71,15 @@ export async function applyForDriver(req: AuthRequest, res: Response): Promise<v
       await conn.rollback();
       txActive = false;
       res.status(404).json({ success: false, message: 'User account not found.' });
+      return;
+    }
+    if (currentUser.role !== 'student') {
+      await conn.rollback();
+      txActive = false;
+      res.status(403).json({
+        success: false,
+        message: 'Access denied: Only DIU student accounts can apply as drivers.'
+      });
       return;
     }
     if (currentUser.driver_status === 'approved') {
@@ -174,6 +191,14 @@ export async function getDriverApplicationHistory(req: AuthRequest, res: Respons
   try {
     if (!req.user) {
       res.status(401).json({ success: false, message: 'Not authenticated.' });
+      return;
+    }
+
+    if (req.user.role !== 'student') {
+      res.status(403).json({
+        success: false,
+        message: 'Access denied: Only DIU student accounts have driver application history.'
+      });
       return;
     }
 

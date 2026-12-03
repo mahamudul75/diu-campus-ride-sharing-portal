@@ -22,6 +22,14 @@ export async function createReview(
       return;
     }
 
+    if (req.user.role !== 'student') {
+      res.status(403).json({
+        success: false,
+        message: 'Access denied: Only student ride participants can submit reviews.'
+      });
+      return;
+    }
+
     const rideId = isPositiveIntId(req.body?.ride_id);
     const revieweeId = isPositiveIntId(req.body?.reviewee_id);
     const ratingNum = Number(req.body?.rating);
@@ -386,7 +394,7 @@ export async function getRideReviewsAndEligibility(
       already_reviewed: boolean;
     }> = [];
 
-    if (req.user) {
+    if (req.user && req.user.role === 'student') {
 
       if (ride && ride.status === 'completed') {
         const myReviewedIds = new Set(

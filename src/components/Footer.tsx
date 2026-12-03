@@ -1,8 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Car, ShieldCheck, MapPin, Phone, Mail, Heart } from 'lucide-react';
+import { useAuth } from '../context/AuthContext.tsx';
 
 export const Footer: React.FC = () => {
+  const { isAdmin } = useAuth();
   return (
     <footer className="bg-[#FFFFFF] dark:bg-[#151F32] text-[#66738A] dark:text-[#B4C0D3] border-t border-[#DCE2EC] dark:border-[#34445D] transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14">
@@ -32,46 +34,93 @@ export const Footer: React.FC = () => {
               Quick Navigation
             </h4>
             <ul className="space-y-2.5 text-xs font-medium">
-              <li>
-                <Link
-                  to="/search"
-                  className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
-                >
-                  Find a Ride
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/rides/create"
-                  className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
-                >
-                  Offer a Ride
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/become-driver"
-                  className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
-                >
-                  Driver Application
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/dashboard"
-                  className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
-                >
-                  Student Dashboard
-                </Link>
-              </li>
-              <li>
-                <Link
-                  to="/safety"
-                  className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
-                >
-                  Campus Safety Center
-                </Link>
-              </li>
+              {isAdmin ? (
+                <>
+                  <li>
+                    <Link
+                      to="/admin"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Admin Overview
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/admin/users"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Student Directory
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/admin/drivers"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Driver Approvals
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/admin/rides"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Rides Moderation
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/admin/reports"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Safety Reports
+                    </Link>
+                  </li>
+                </>
+              ) : (
+                <>
+                  <li>
+                    <Link
+                      to="/search"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Find a Ride
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/rides/create"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Offer a Ride
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/become-driver"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Driver Application
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/dashboard"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Student Dashboard
+                    </Link>
+                  </li>
+                  <li>
+                    <Link
+                      to="/safety"
+                      className="inline-block hover:text-[#4F5FC9] dark:hover:text-[#818CF8] transition-colors"
+                    >
+                      Campus Safety Center
+                    </Link>
+                  </li>
+                </>
+              )}
             </ul>
           </div>
 

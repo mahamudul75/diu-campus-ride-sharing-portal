@@ -577,7 +577,7 @@ export const PassengerRequestDetailsPage: React.FC = () => {
 
           {/* Right Column: Owner Offers List OR Approved Driver Offer Console */}
           <div className="lg:col-span-7 space-y-5">
-            {isOwner || user?.role === 'admin' ? (
+            {isOwner ? (
               <div className="bg-[#F5F7FC] dark:bg-[#1C2A40] p-5 sm:p-6 rounded-2xl border border-[#D4DAE7] dark:border-[#34445E] shadow-xs space-y-4">
                 <div className="flex items-center justify-between">
                   <div>

@@ -13,6 +13,11 @@ export async function getProfile(req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
+    if (req.user.role !== 'student') {
+      res.status(403).json({ success: false, message: 'Access denied: Dashboard ride stats are for student accounts only.' });
+      return;
+    }
+
     const [rows] = await db.query(
       `SELECT id, student_id, name, email, phone, role, driver_status, 
               vehicle_type, vehicle_model, vehicle_plate, is_blocked, created_at
@@ -100,7 +105,7 @@ export async function updateProfile(req: AuthRequest, res: Response): Promise<vo
       [name.trim(), cleanPhone, req.user.id]
     );
 
-    if (bio !== undefined || show_phone_to_accepted !== undefined) {
+    if (req.user.role === 'student' && (bio !== undefined || show_phone_to_accepted !== undefined)) {
       try {
         const cleanBio = bio !== undefined ? (typeof bio === 'string' && bio.trim() ? bio.trim() : null) : (req.user.bio ?? null);
         const showPhone =
@@ -303,7 +308,7 @@ export async function getPublicStudentProfile(req: AuthRequest, res: Response): 
 
     const [rows] = await db.query(
       `SELECT id, student_id, name, role, driver_status, vehicle_type, vehicle_model, is_blocked, created_at
-       FROM users WHERE id = ?`,
+       FROM users WHERE id = ? AND role = 'student'`,
       [targetId]
     );
     const user = Array.isArray(rows) && rows.length > 0 ? (rows[0] as any) : null;

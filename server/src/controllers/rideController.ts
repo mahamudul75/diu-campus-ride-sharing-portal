@@ -327,6 +327,22 @@ export async function createRide(req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
+    if (req.user.role !== 'student' || req.user.driver_status !== 'approved') {
+      res.status(403).json({
+        success: false,
+        message: 'Access denied: Only approved DIU student drivers can view their posted rides.'
+      });
+      return;
+    }
+
+    if (req.user.role !== 'student' || req.user.driver_status !== 'approved') {
+      res.status(403).json({
+        success: false,
+        message: 'Access denied: Only approved DIU student drivers can post rides.'
+      });
+      return;
+    }
+
     const {
       pickup_name,
       pickup_lat,
@@ -510,7 +526,7 @@ export async function updateRide(req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    if (ride.driver_id !== req.user.id && req.user.role !== 'admin') {
+    if (req.user.role !== 'student' || ride.driver_id !== req.user.id) {
       await conn.rollback();
       txActive = false;
       res.status(403).json({ success: false, message: 'You can only edit rides you created.' });
@@ -776,10 +792,10 @@ export async function updateRideStatus(req: AuthRequest, res: Response): Promise
       return;
     }
 
-    if (ride.driver_id !== req.user.id && req.user.role !== 'admin') {
+    if (req.user.role !== 'student' || ride.driver_id !== req.user.id) {
       await conn.rollback();
       txActive = false;
-      res.status(403).json({ success: false, message: 'Only the driver or admin can change ride status.' });
+      res.status(403).json({ success: false, message: 'Only the driver can change ride status.' });
       return;
     }
 
@@ -943,7 +959,7 @@ export async function cancelRide(req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    if (ride.driver_id !== req.user.id && req.user.role !== 'admin') {
+    if (req.user.role !== 'student' || ride.driver_id !== req.user.id) {
       await conn.rollback();
       txActive = false;
       res.status(403).json({ success: false, message: 'You can only cancel your own rides.' });
@@ -1062,7 +1078,7 @@ export async function completeRide(req: AuthRequest, res: Response): Promise<voi
       return;
     }
 
-    if (ride.driver_id !== req.user.id && req.user.role !== 'admin') {
+    if (req.user.role !== 'student' || ride.driver_id !== req.user.id) {
       await conn.rollback();
       txActive = false;
       res.status(403).json({ success: false, message: 'You can only mark your own rides as completed.' });

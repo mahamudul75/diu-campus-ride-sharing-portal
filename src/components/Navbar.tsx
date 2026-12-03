@@ -24,7 +24,7 @@ import ThemeToggle from './ThemeToggle.tsx';
 import NotificationBell from './NotificationBell.tsx';
 
 export const Navbar: React.FC = () => {
-  const { user, logout, isAdmin, isApprovedDriver, isPendingDriver } = useAuth();
+  const { user, logout, isAdmin, isStudent, isApprovedDriver, isPendingDriver } = useAuth();
   const { unreadChatCount } = useNotifications();
   const navigate = useNavigate();
   const location = useLocation();
@@ -98,113 +98,157 @@ export const Navbar: React.FC = () => {
 
           {/* Center Navigation Links */}
           <nav className="hidden md:flex items-center gap-1">
-            <Link
-              to="/search"
-              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                isActive('/search')
-                  ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
-                  : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
-              }`}
-            >
-              <Search className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
-              Find Ride
-            </Link>
-
-            <button
-              type="button"
-              onClick={handleOfferRideClick}
-              className="px-3 py-2 rounded-xl text-xs font-semibold text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <PlusCircle className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
-              Offer Ride
-              {!isApprovedDriver && user && (
-                <span className="text-[10px] bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 px-1.5 py-0.5 rounded font-bold">
-                  {isPendingDriver ? 'Pending' : 'Apply'}
-                </span>
-              )}
-            </button>
-
-            {user && (
+            {isAdmin ? (
               <>
                 <Link
-                  to="/dashboard"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                    isActive('/dashboard')
+                  to="/admin"
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                    isActive('/admin')
+                      ? 'bg-amber-600 text-white'
+                      : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800'
+                  }`}
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  Admin Overview
+                </Link>
+                <Link
+                  to="/admin/users"
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                    isActive('/admin/users')
                       ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
                       : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
-                  Dashboard
+                  Users
+                </Link>
+                <Link
+                  to="/admin/drivers"
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                    isActive('/admin/drivers')
+                      ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                      : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                  }`}
+                >
+                  Driver Approvals
+                </Link>
+                <Link
+                  to="/admin/rides"
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                    isActive('/admin/rides')
+                      ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                      : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                  }`}
+                >
+                  Rides
+                </Link>
+                <Link
+                  to="/admin/reports"
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                    isActive('/admin/reports')
+                      ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                      : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                  }`}
+                >
+                  Reports
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/search"
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                    isActive('/search')
+                      ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                      : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
+                  Find Ride
                 </Link>
 
-                <Link
-                  to="/requests"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                    isActive('/requests')
-                      ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
-                      : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={handleOfferRideClick}
+                  className="px-3 py-2 rounded-xl text-xs font-semibold text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
-                  <Clock className="w-3.5 h-3.5" />
-                  Bookings
-                </Link>
-
-                <Link
-                  to="/passenger-requests"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                    location.pathname.startsWith('/passenger-requests')
-                      ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
-                      : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
-                  }`}
-                >
-                  <Navigation className="w-3.5 h-3.5" />
-                  Ride Requests
-                </Link>
-
-                <Link
-                  to="/messages"
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                    isActive('/messages')
-                      ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
-                      : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  Messages
-                  {unreadChatCount > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] font-bold tabular-nums">
-                      {unreadChatCount}
+                  <PlusCircle className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
+                  Offer Ride
+                  {!isApprovedDriver && isStudent && (
+                    <span className="text-[10px] bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 px-1.5 py-0.5 rounded font-bold">
+                      {isPendingDriver ? 'Pending' : 'Apply'}
                     </span>
                   )}
-                </Link>
+                </button>
 
-                {isApprovedDriver && (
-                  <Link
-                    to="/my-rides"
-                    className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                      isActive('/my-rides')
-                        ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
-                        : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
-                    }`}
-                  >
-                    <Compass className="w-3.5 h-3.5" />
-                    My Rides
-                  </Link>
-                )}
+                {isStudent && (
+                  <>
+                    <Link
+                      to="/dashboard"
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                        isActive('/dashboard')
+                          ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                          : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
+                      Dashboard
+                    </Link>
 
-                {isAdmin && (
-                  <Link
-                    to="/admin"
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                      location.pathname.startsWith('/admin')
-                        ? 'bg-amber-600 text-white'
-                        : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800'
-                    }`}
-                  >
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                    Admin
-                  </Link>
+                    <Link
+                      to="/requests"
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                        isActive('/requests')
+                          ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                          : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      Bookings
+                    </Link>
+
+                    <Link
+                      to="/passenger-requests"
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                        location.pathname.startsWith('/passenger-requests')
+                          ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                          : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                      }`}
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      Ride Requests
+                    </Link>
+
+                    <Link
+                      to="/messages"
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                        isActive('/messages')
+                          ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                          : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                      }`}
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      Messages
+                      {unreadChatCount > 0 && (
+                        <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] font-bold tabular-nums">
+                          {unreadChatCount}
+                        </span>
+                      )}
+                    </Link>
+
+                    {isApprovedDriver && (
+                      <Link
+                        to="/my-rides"
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                          isActive('/my-rides')
+                            ? 'bg-[#EEF0FA] dark:bg-[#818CF8]/15 text-[#4F5FC9] dark:text-[#818CF8] font-bold'
+                            : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                        }`}
+                      >
+                        <Compass className="w-3.5 h-3.5" />
+                        My Rides
+                      </Link>
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -275,69 +319,82 @@ export const Navbar: React.FC = () => {
                     <div className="px-4 py-2.5 border-b border-[#DCE2EC] dark:border-[#34445D]">
                       <p className="text-xs font-bold text-[#253149] dark:text-[#F1F5FC] truncate">{user.name}</p>
                       <p className="text-[11px] text-[#66738A] dark:text-[#B4C0D3] font-mono truncate">{user.email}</p>
-                      <p className="text-[10px] text-[#66738A] dark:text-[#B4C0D3] font-mono">ID: {user.student_id}</p>
+                      <p className="text-[10px] text-[#66738A] dark:text-[#B4C0D3] font-mono">
+                        {isAdmin ? 'Role: Administrator' : `ID: ${user.student_id}`}
+                      </p>
                     </div>
 
-                    <Link
-                      to="/dashboard"
-                      className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
-                    >
-                      <Layers className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
-                      Dashboard
-                    </Link>
+                    {isAdmin ? (
+                      <>
+                        <Link
+                          to="/admin"
+                          className="flex items-center gap-2.5 px-4 py-2 font-bold text-amber-800 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                        >
+                          <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+                          Admin Portal
+                        </Link>
+                        <Link
+                          to="/profile"
+                          className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
+                        >
+                          <UserIcon className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
+                          Profile Settings
+                        </Link>
+                      </>
+                    ) : (
+                      <>
+                        <Link
+                          to="/dashboard"
+                          className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
+                        >
+                          <Layers className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
+                          Dashboard
+                        </Link>
 
-                    <Link
-                      to="/messages"
-                      className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
-                      Messages
-                    </Link>
+                        <Link
+                          to="/messages"
+                          className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
+                          Messages
+                        </Link>
 
-                    <Link
-                      to="/safety"
-                      className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
-                      Safety Center
-                    </Link>
+                        <Link
+                          to="/safety"
+                          className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
+                          Safety Center
+                        </Link>
 
-                    <Link
-                      to="/profile"
-                      className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
-                    >
-                      <UserIcon className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
-                      Profile Settings
-                    </Link>
+                        <Link
+                          to="/profile"
+                          className="flex items-center gap-2.5 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] hover:text-[#4F5FC9] dark:hover:text-[#818CF8]"
+                        >
+                          <UserIcon className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" />
+                          Profile Settings
+                        </Link>
 
-                    {!isApprovedDriver && (
-                      <Link
-                        to="/become-driver"
-                        className="flex items-center gap-2.5 px-4 py-2 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        Become Driver
-                      </Link>
-                    )}
+                        {!isApprovedDriver && (
+                          <Link
+                            to="/become-driver"
+                            className="flex items-center gap-2.5 px-4 py-2 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                            Become Driver
+                          </Link>
+                        )}
 
-                    {isApprovedDriver && (
-                      <Link
-                        to="/rides/create"
-                        className="flex items-center gap-2.5 px-4 py-2 text-[#4F5FC9] dark:text-[#818CF8] hover:bg-[#EEF0FA] dark:hover:bg-[#818CF8]/20"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
-                        Post Ride
-                      </Link>
-                    )}
-
-                    {isAdmin && (
-                      <Link
-                        to="/admin"
-                        className="flex items-center gap-2.5 px-4 py-2 font-bold text-amber-800 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40 border-t border-[#DCE2EC] dark:border-[#34445D]"
-                      >
-                        <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-                        Admin Portal
-                      </Link>
+                        {isApprovedDriver && (
+                          <Link
+                            to="/rides/create"
+                            className="flex items-center gap-2.5 px-4 py-2 text-[#4F5FC9] dark:text-[#818CF8] hover:bg-[#EEF0FA] dark:hover:bg-[#818CF8]/20"
+                          >
+                            <PlusCircle className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" />
+                            Post Ride
+                          </Link>
+                        )}
+                      </>
                     )}
 
                     <div className="border-t border-[#DCE2EC] dark:border-[#34445D] my-1"></div>
@@ -374,112 +431,56 @@ export const Navbar: React.FC = () => {
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
         <div className="md:hidden border-b border-[#DCE2EC] dark:border-[#34445D] bg-[#FFFFFF] dark:bg-[#151F32] px-4 pt-3 pb-6 space-y-2 text-xs">
-          <Link
-            to="/search"
-            onClick={closeMenus}
-            className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
-          >
-            <Search className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-            Find Ride
-          </Link>
-
-          <button
-            type="button"
-            onClick={() => {
-              closeMenus();
-              handleOfferRideClick();
-            }}
-            className="w-full flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] text-left cursor-pointer"
-          >
-            <PlusCircle className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-            Offer Ride
-          </button>
-
-          {user && (
+          {isAdmin ? (
             <>
               <Link
-                to="/dashboard"
+                to="/admin"
+                onClick={closeMenus}
+                className="flex items-center gap-3 p-2.5 rounded-xl font-bold text-amber-900 dark:text-amber-300 bg-amber-100/60 dark:bg-amber-950/50"
+              >
+                <ShieldAlert className="w-4 h-4 text-amber-600" />
+                Admin Overview
+              </Link>
+              <Link
+                to="/admin/users"
                 onClick={closeMenus}
                 className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
               >
-                <Layers className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-                Dashboard
+                <UserIcon className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                Student Directory
               </Link>
-
               <Link
-                to="/requests"
-                onClick={closeMenus}
-                className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
-              >
-                <Clock className="w-4 h-4 text-[#66738A] dark:text-[#B4C0D3]" />
-                Bookings
-              </Link>
-
-              <Link
-                to="/passenger-requests"
-                onClick={closeMenus}
-                className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
-              >
-                <Navigation className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-                Ride Requests
-              </Link>
-
-              <Link
-                to="/messages"
-                onClick={closeMenus}
-                className="flex items-center justify-between p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
-              >
-                <span className="flex items-center gap-3">
-                  <MessageSquare className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-                  Messages
-                </span>
-                {unreadChatCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] text-[10px] font-bold">
-                    {unreadChatCount}
-                  </span>
-                )}
-              </Link>
-
-              <Link
-                to="/safety"
+                to="/admin/drivers"
                 onClick={closeMenus}
                 className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
               >
                 <ShieldCheck className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-                Safety Center
+                Driver Approvals
               </Link>
-
-              {isApprovedDriver && (
-                <Link
-                  to="/my-rides"
-                  onClick={closeMenus}
-                  className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
-                >
-                  <Compass className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-                  My Rides
-                </Link>
-              )}
-
+              <Link
+                to="/admin/rides"
+                onClick={closeMenus}
+                className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+              >
+                <Compass className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                Rides &amp; Bookings
+              </Link>
+              <Link
+                to="/admin/reports"
+                onClick={closeMenus}
+                className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+              >
+                <ShieldAlert className="w-4 h-4 text-rose-500" />
+                Safety Reports
+              </Link>
               <Link
                 to="/profile"
                 onClick={closeMenus}
                 className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
               >
                 <UserIcon className="w-4 h-4 text-[#66738A] dark:text-[#B4C0D3]" />
-                Profile
+                Profile Settings
               </Link>
-
-              {isAdmin && (
-                <Link
-                  to="/admin"
-                  onClick={closeMenus}
-                  className="flex items-center gap-3 p-2.5 rounded-xl font-bold text-amber-900 dark:text-amber-300 bg-amber-100/60 dark:bg-amber-950/50"
-                >
-                  <ShieldAlert className="w-4 h-4 text-amber-600" />
-                  Admin Portal
-                </Link>
-              )}
-
               <div className="pt-2 border-t border-[#DCE2EC] dark:border-[#34445D]">
                 <button
                   type="button"
@@ -493,6 +494,119 @@ export const Navbar: React.FC = () => {
                   Sign Out
                 </button>
               </div>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/search"
+                onClick={closeMenus}
+                className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+              >
+                <Search className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                Find Ride
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => {
+                  closeMenus();
+                  handleOfferRideClick();
+                }}
+                className="w-full flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940] text-left cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                Offer Ride
+              </button>
+
+              {isStudent && (
+                <>
+                  <Link
+                    to="/dashboard"
+                    onClick={closeMenus}
+                    className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                  >
+                    <Layers className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                    Dashboard
+                  </Link>
+
+                  <Link
+                    to="/requests"
+                    onClick={closeMenus}
+                    className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                  >
+                    <Clock className="w-4 h-4 text-[#66738A] dark:text-[#B4C0D3]" />
+                    Bookings
+                  </Link>
+
+                  <Link
+                    to="/passenger-requests"
+                    onClick={closeMenus}
+                    className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                  >
+                    <Navigation className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                    Ride Requests
+                  </Link>
+
+                  <Link
+                    to="/messages"
+                    onClick={closeMenus}
+                    className="flex items-center justify-between p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                  >
+                    <span className="flex items-center gap-3">
+                      <MessageSquare className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                      Messages
+                    </span>
+                    {unreadChatCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] text-[10px] font-bold">
+                        {unreadChatCount}
+                      </span>
+                    )}
+                  </Link>
+
+                  <Link
+                    to="/safety"
+                    onClick={closeMenus}
+                    className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                    Safety Center
+                  </Link>
+
+                  {isApprovedDriver && (
+                    <Link
+                      to="/my-rides"
+                      onClick={closeMenus}
+                      className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                    >
+                      <Compass className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                      My Rides
+                    </Link>
+                  )}
+
+                  <Link
+                    to="/profile"
+                    onClick={closeMenus}
+                    className="flex items-center gap-3 p-2.5 rounded-xl font-semibold text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                  >
+                    <UserIcon className="w-4 h-4 text-[#66738A] dark:text-[#B4C0D3]" />
+                    Profile
+                  </Link>
+
+                  <div className="pt-2 border-t border-[#DCE2EC] dark:border-[#34445D]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMenus();
+                        logout();
+                      }}
+                      className="w-full flex items-center gap-3 p-2.5 rounded-xl font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-left cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      Sign Out
+                    </button>
+                  </div>
+                </>
+              )}
             </>
           )}
 

@@ -6,12 +6,12 @@ import {
   markConversationMessagesRead,
   sendMessage
 } from '../controllers/chatController.ts';
-import { authenticateToken } from '../middleware/auth.ts';
+import { authenticateToken, requireStudent } from '../middleware/auth.ts';
 import { sensitiveWriteLimiter } from '../middleware/rateLimiter.ts';
 
 const router = express.Router();
 
-router.use(authenticateToken);
+router.use(authenticateToken, requireStudent);
 
 router.get('/conversations', getConversations);
 router.post('/conversations', sensitiveWriteLimiter, getOrCreateConversation);

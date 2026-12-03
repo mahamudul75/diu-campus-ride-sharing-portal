@@ -36,7 +36,7 @@ import ReportUserModal from '../components/ReportUserModal.tsx';
 export const RideDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { showToast } = useToast();
 
   const [ride, setRide] = useState<Ride | null>(null);
@@ -249,6 +249,7 @@ export const RideDetailsPage: React.FC = () => {
   const isPending = userRequest?.status === 'pending';
   const isBookableStatus = ride.status === 'open' || ride.status === 'scheduled';
   const canRequest =
+    !isAdmin &&
     !isDriver &&
     !isBlockedPair &&
     isBookableStatus &&
@@ -257,8 +258,8 @@ export const RideDetailsPage: React.FC = () => {
     !isAccepted &&
     !isPending;
 
-  const canMessageDriver = Boolean(user && !isDriver && !isBlockedPair && (isPending || isAccepted));
-  const pendingRateDriver = eligibleTargets.find((t) => t.role === 'driver' && !t.already_reviewed);
+  const canMessageDriver = Boolean(user && !isAdmin && !isDriver && !isBlockedPair && (isPending || isAccepted));
+  const pendingRateDriver = !isAdmin ? eligibleTargets.find((t) => t.role === 'driver' && !t.already_reviewed) : undefined;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -266,15 +267,15 @@ export const RideDetailsPage: React.FC = () => {
       <div className="flex items-center justify-between">
         <Breadcrumb
           items={[
-            { label: 'Find a Ride', path: '/search' },
+            isAdmin ? { label: 'Admin Rides', path: '/admin/rides' } : { label: 'Find a Ride', path: '/search' },
             { label: `${ride.pickup_name} to ${ride.dest_name}` }
           ]}
         />
         <Link
-          to="/search"
+          to={isAdmin ? '/admin/rides' : '/search'}
           className="inline-flex items-center gap-1.5 text-xs font-bold text-[#626E86] dark:text-[#B0BCD0] hover:text-[#515FC5] dark:hover:text-[#818CF8] transition-colors whitespace-nowrap"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Search
+          <ArrowLeft className="w-3.5 h-3.5" /> {isAdmin ? 'Back to Admin Rides' : 'Back to Search'}
         </Link>
       </div>
 
@@ -417,7 +418,22 @@ export const RideDetailsPage: React.FC = () => {
           <div className="bg-[#F5F7FC] dark:bg-[#1C2A40] p-6 rounded-2xl border border-[#D4DAE7] dark:border-[#34445E] shadow-xs space-y-5">
             <h3 className="font-bold text-sm text-[#222B42] dark:text-[#F1F4FC]">Ride Reservation</h3>
 
-            {isDriver ? (
+            {isAdmin ? (
+              <div className="p-4 bg-[#FFFFFF] dark:bg-[#24334B] rounded-xl border border-amber-200 dark:border-amber-800/70 text-xs text-[#626E86] dark:text-[#B0BCD0] space-y-3">
+                <p className="font-bold text-amber-800 dark:text-amber-300">
+                  Read-Only Admin Inspection
+                </p>
+                <p className="leading-relaxed">
+                  Administrators can inspect ride details and moderate non-compliant listings, but cannot book seats or message participants.
+                </p>
+                <Link
+                  to="/admin/rides"
+                  className="block w-full py-2.5 text-center bg-[#515FC5] hover:bg-[#434FA8] dark:bg-[#818CF8] dark:hover:bg-[#6366F1] text-white dark:text-[#111827] font-bold rounded-xl shadow-xs transition-colors"
+                >
+                  Back to Rides Moderation
+                </Link>
+              </div>
+            ) : isDriver ? (
               <div className="p-4 bg-[#FFFFFF] dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E] text-xs text-[#626E86] dark:text-[#B0BCD0] space-y-3">
                 <p className="font-semibold text-[#222B42] dark:text-[#F1F4FC]">
                   You are the driver of this ride.
@@ -627,8 +643,8 @@ export const RideDetailsPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Safety Controls for Logged-in Passengers */}
-              {user && !isDriver && (
+              {/* Safety Controls for Logged-in Student Passengers */}
+              {user && !isDriver && !isAdmin && (
                 <div className="pt-2 border-t border-[#D4DAE7] dark:border-[#34445E] flex items-center justify-between gap-2">
                   <button
                     type="button"

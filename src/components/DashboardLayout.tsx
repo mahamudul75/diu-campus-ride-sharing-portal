@@ -76,25 +76,30 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
     return location.pathname.startsWith(path);
   };
 
-  const navLinks = [
-    { label: 'Overview', path: '/dashboard', icon: Layers, badge: 0 },
-    { label: 'Find a Ride', path: '/search', icon: Search, badge: 0 },
-    ...(isApprovedDriver
-      ? [{ label: 'Post a Ride', path: '/rides/create', icon: PlusCircle, badge: 0 }]
-      : []),
-    { label: 'My Bookings', path: '/requests', icon: Clock, badge: 0 },
-    { label: 'Ride Requests', path: '/passenger-requests', icon: Navigation, badge: 0 },
-    ...(isApprovedDriver
-      ? [{ label: 'My Rides', path: '/my-rides', icon: Compass, badge: 0 }]
-      : []),
-    { label: 'Messages', path: '/messages', icon: MessageSquare, badge: unreadChatCount },
-    { label: 'Notifications', path: '/notifications', icon: Bell, badge: unreadCount },
-    { label: 'Safety Center', path: '/safety', icon: Shield, badge: 0 },
-    ...(!isApprovedDriver
-      ? [{ label: 'Driver Application', path: '/become-driver', icon: Sparkles, badge: 0 }]
-      : []),
-    { label: 'Profile', path: '/profile', icon: User, badge: 0 }
-  ];
+  const navLinks = isAdmin
+    ? [
+        { label: 'Notifications', path: '/notifications', icon: Bell, badge: unreadCount },
+        { label: 'Profile Settings', path: '/profile', icon: User, badge: 0 }
+      ]
+    : [
+        { label: 'Overview', path: '/dashboard', icon: Layers, badge: 0 },
+        { label: 'Find a Ride', path: '/search', icon: Search, badge: 0 },
+        ...(isApprovedDriver
+          ? [{ label: 'Post a Ride', path: '/rides/create', icon: PlusCircle, badge: 0 }]
+          : []),
+        { label: 'My Bookings', path: '/requests', icon: Clock, badge: 0 },
+        { label: 'Ride Requests', path: '/passenger-requests', icon: Navigation, badge: 0 },
+        ...(isApprovedDriver
+          ? [{ label: 'My Rides', path: '/my-rides', icon: Compass, badge: 0 }]
+          : []),
+        { label: 'Messages', path: '/messages', icon: MessageSquare, badge: unreadChatCount },
+        { label: 'Notifications', path: '/notifications', icon: Bell, badge: unreadCount },
+        { label: 'Safety Center', path: '/safety', icon: Shield, badge: 0 },
+        ...(!isApprovedDriver
+          ? [{ label: 'Driver Application', path: '/become-driver', icon: Sparkles, badge: 0 }]
+          : []),
+        { label: 'Profile', path: '/profile', icon: User, badge: 0 }
+      ];
 
   const adminLinks = [
     { label: 'Admin Overview', path: '/admin', icon: ShieldAlert },
@@ -121,9 +126,9 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       >
         <div className="p-4 border-b border-[#DCE2EC] dark:border-[#34445D] flex items-center justify-between">
           <Link
-            to="/"
+            to={isAdmin ? '/admin' : '/'}
             onClick={() => setMobileSidebarOpen(false)}
-            aria-label="Go to DIU Ride homepage"
+            aria-label={isAdmin ? 'Go to Admin Portal' : 'Go to DIU Ride homepage'}
             className="flex items-center gap-2.5 cursor-pointer"
           >
             <div className="w-8 h-8 rounded-xl bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] flex items-center justify-center font-bold shadow-md shadow-[#4F5FC9]/20">
@@ -134,7 +139,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 DIU <span className="text-[#4F5FC9] dark:text-[#818CF8]">Ride</span>
               </span>
               <span className="block text-[10px] text-[#66738A] dark:text-[#B4C0D3] font-mono leading-none">
-                Campus Portal
+                {isAdmin ? 'Admin Portal' : 'Campus Portal'}
               </span>
             </div>
           </Link>
@@ -150,9 +155,37 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-          <div className="space-y-1">
+          {isAdmin && (
+            <div className="space-y-1">
+              <span className="px-3 text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider block mb-1 flex items-center gap-1">
+                <ShieldAlert className="w-3 h-3" /> Administration
+              </span>
+              {adminLinks.map((link) => {
+                const Icon = link.icon;
+                const active = location.pathname === link.path;
+
+                return (
+                  <Link
+                    key={link.path}
+                    to={link.path}
+                    onClick={() => setMobileSidebarOpen(false)}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 font-bold'
+                        : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-amber-600 dark:text-amber-400' : 'text-[#66738A] dark:text-[#B4C0D3]'}`} />
+                    <span>{link.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+
+          <div className={`space-y-1 ${isAdmin ? 'pt-3 border-t border-[#DCE2EC] dark:border-[#34445D]' : ''}`}>
             <span className="px-3 text-[10px] font-bold text-[#66738A] dark:text-[#B4C0D3] uppercase tracking-wider block mb-1">
-              Menu
+              {isAdmin ? 'Account' : 'Menu'}
             </span>
             {navLinks.map((link) => {
               const Icon = link.icon;
@@ -182,34 +215,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               );
             })}
           </div>
-
-          {isAdmin && (
-            <div className="space-y-1 pt-3 border-t border-[#DCE2EC] dark:border-[#34445D]">
-              <span className="px-3 text-[10px] font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider block mb-1 flex items-center gap-1">
-                <ShieldAlert className="w-3 h-3" /> Administration
-              </span>
-              {adminLinks.map((link) => {
-                const Icon = link.icon;
-                const active = location.pathname === link.path;
-
-                return (
-                  <Link
-                    key={link.path}
-                    to={link.path}
-                    onClick={() => setMobileSidebarOpen(false)}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                      active
-                        ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-900 dark:text-amber-300 font-bold'
-                        : 'text-[#66738A] dark:text-[#B4C0D3] hover:text-[#253149] dark:hover:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]'
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-amber-600 dark:text-amber-400' : 'text-[#66738A] dark:text-[#B4C0D3]'}`} />
-                    <span>{link.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         <div className="p-3 border-t border-[#DCE2EC] dark:border-[#34445D]">
@@ -261,43 +266,54 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="relative hidden sm:block w-64 lg:w-80">
-              <input
-                type="text"
-                placeholder="Search rides or locations..."
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    navigate(`/search?pickup=${encodeURIComponent((e.target as HTMLInputElement).value)}`);
-                  }
-                }}
-                className="w-full text-xs pl-8 pr-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B2940] border border-[#DCE2EC] dark:border-[#34445D] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#4F5FC9] dark:focus:ring-[#818CF8] text-[#253149] dark:text-[#F1F5FC]"
-              />
-              <Search className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3] absolute left-2.5 top-2.5" />
-            </div>
+            {isAdmin ? (
+              <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-bold">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Administration Console
+              </div>
+            ) : (
+              <div className="relative hidden sm:block w-64 lg:w-80">
+                <input
+                  type="text"
+                  placeholder="Search rides or locations..."
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      navigate(`/search?pickup=${encodeURIComponent((e.target as HTMLInputElement).value)}`);
+                    }
+                  }}
+                  className="w-full text-xs pl-8 pr-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B2940] border border-[#DCE2EC] dark:border-[#34445D] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#4F5FC9] dark:focus:ring-[#818CF8] text-[#253149] dark:text-[#F1F5FC]"
+                />
+                <Search className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3] absolute left-2.5 top-2.5" />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
-              to="/passenger-requests/create"
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B2940] border border-[#DCE2EC] dark:border-[#34445D] text-[#253149] dark:text-[#F1F5FC] rounded-xl text-xs font-semibold hover:bg-[#EEF0FA] dark:hover:bg-[#243750] transition-colors whitespace-nowrap"
-            >
-              <Navigation className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" /> Request Ride
-            </Link>
-            {isApprovedDriver ? (
-              <Link
-                to="/rides/create"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4F5FC9] hover:bg-[#404EB2] dark:bg-[#818CF8] dark:hover:bg-[#6B79F2] text-white dark:text-[#111827] rounded-xl text-xs font-bold transition-all shadow-xs whitespace-nowrap"
-              >
-                <PlusCircle className="w-3.5 h-3.5" /> Post Ride
-              </Link>
-            ) : (
-              <Link
-                to="/become-driver"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B2940] border border-[#DCE2EC] dark:border-[#34445D] text-[#253149] dark:text-[#F1F5FC] rounded-xl text-xs font-semibold hover:bg-[#EEF0FA] dark:hover:bg-[#243750] transition-colors whitespace-nowrap"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                {isPendingDriver ? 'Driver Pending' : 'Become Driver'}
-              </Link>
+            {!isAdmin && (
+              <>
+                <Link
+                  to="/passenger-requests/create"
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B2940] border border-[#DCE2EC] dark:border-[#34445D] text-[#253149] dark:text-[#F1F5FC] rounded-xl text-xs font-semibold hover:bg-[#EEF0FA] dark:hover:bg-[#243750] transition-colors whitespace-nowrap"
+                >
+                  <Navigation className="w-3.5 h-3.5 text-[#4F5FC9] dark:text-[#818CF8]" /> Request Ride
+                </Link>
+                {isApprovedDriver ? (
+                  <Link
+                    to="/rides/create"
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4F5FC9] hover:bg-[#404EB2] dark:bg-[#818CF8] dark:hover:bg-[#6B79F2] text-white dark:text-[#111827] rounded-xl text-xs font-bold transition-all shadow-xs whitespace-nowrap"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> Post Ride
+                  </Link>
+                ) : (
+                  <Link
+                    to="/become-driver"
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FFFFFF] dark:bg-[#1B2940] border border-[#DCE2EC] dark:border-[#34445D] text-[#253149] dark:text-[#F1F5FC] rounded-xl text-xs font-semibold hover:bg-[#EEF0FA] dark:hover:bg-[#243750] transition-colors whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    {isPendingDriver ? 'Driver Pending' : 'Become Driver'}
+                  </Link>
+                )}
+              </>
             )}
 
             <NotificationBell />
@@ -336,24 +352,37 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                     <p className="text-[11px] text-[#66738A] dark:text-[#B4C0D3] font-mono truncate">{user?.email}</p>
                   </div>
 
+                  {isAdmin && (
+                    <Link
+                      to="/admin"
+                      className="flex items-center gap-2 px-4 py-2 font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5 text-amber-600" /> Admin Overview
+                    </Link>
+                  )}
+
                   <Link
                     to="/profile"
                     className="flex items-center gap-2 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
                   >
                     <User className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" /> Profile Settings
                   </Link>
-                  <Link
-                    to="/messages"
-                    className="flex items-center gap-2 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" /> Messages
-                  </Link>
-                  <Link
-                    to="/safety"
-                    className="flex items-center gap-2 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
-                  >
-                    <Shield className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" /> Safety Center
-                  </Link>
+                  {!isAdmin && (
+                    <>
+                      <Link
+                        to="/messages"
+                        className="flex items-center gap-2 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" /> Messages
+                      </Link>
+                      <Link
+                        to="/safety"
+                        className="flex items-center gap-2 px-4 py-2 text-[#253149] dark:text-[#F1F5FC] hover:bg-[#EEF0FA] dark:hover:bg-[#1B2940]"
+                      >
+                        <Shield className="w-3.5 h-3.5 text-[#66738A] dark:text-[#B4C0D3]" /> Safety Center
+                      </Link>
+                    </>
+                  )}
 
                   <div className="border-t border-[#DCE2EC] dark:border-[#34445D] my-1" />
 
@@ -393,58 +422,110 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 
         {/* Mobile Bottom Navigation Bar */}
         <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#FFFFFF]/95 dark:bg-[#151F32]/95 backdrop-blur-md border-t border-[#DCE2EC] dark:border-[#34445D] px-2 py-1.5 flex items-center justify-around">
-          <Link
-            to="/dashboard"
-            className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
-              location.pathname === '/dashboard' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-            <span>Home</span>
-          </Link>
-          <Link
-            to="/search"
-            className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
-              location.pathname === '/search' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
-            }`}
-          >
-            <Search className="w-4 h-4" />
-            <span>Search</span>
-          </Link>
-          <Link
-            to={isApprovedDriver ? '/rides/create' : '/become-driver'}
-            className="flex flex-col items-center gap-1 p-1 text-[10px] font-semibold text-[#4F5FC9] dark:text-[#818CF8]"
-          >
-            <div className="w-7 h-7 rounded-full bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] flex items-center justify-center -mt-3 shadow-md shadow-[#4F5FC9]/30">
-              <PlusCircle className="w-4 h-4" />
-            </div>
-            <span>Ride</span>
-          </Link>
-          <Link
-            to="/messages"
-            className={`relative flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
-              location.pathname === '/messages' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
-            }`}
-          >
-            <div className="relative">
-              <MessageSquare className="w-4 h-4" />
-              {unreadChatCount > 0 && (
-                <span className="absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
-                  {unreadChatCount > 99 ? '99+' : unreadChatCount}
-                </span>
-              )}
-            </div>
-            <span>Chat</span>
-          </Link>
-          <Link
-            to="/profile"
-            className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
-              location.pathname === '/profile' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
-            }`}
-          >
-            <User className="w-4 h-4" />
-            <span>Profile</span>
-          </Link>
+          {isAdmin ? (
+            <>
+              <Link
+                to="/admin"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/admin' ? 'text-amber-600 dark:text-amber-400' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4" />
+                <span>Admin</span>
+              </Link>
+              <Link
+                to="/admin/users"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/admin/users' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <User className="w-4 h-4" />
+                <span>Users</span>
+              </Link>
+              <Link
+                to="/admin/drivers"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/admin/drivers' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Drivers</span>
+              </Link>
+              <Link
+                to="/admin/rides"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/admin/rides' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <Compass className="w-4 h-4" />
+                <span>Rides</span>
+              </Link>
+              <Link
+                to="/admin/reports"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/admin/reports' ? 'text-rose-600 dark:text-rose-400' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <Flag className="w-4 h-4" />
+                <span>Reports</span>
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/dashboard"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/dashboard' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <Layers className="w-4 h-4" />
+                <span>Home</span>
+              </Link>
+              <Link
+                to="/search"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/search' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <Search className="w-4 h-4" />
+                <span>Search</span>
+              </Link>
+              <Link
+                to={isApprovedDriver ? '/rides/create' : '/become-driver'}
+                className="flex flex-col items-center gap-1 p-1 text-[10px] font-semibold text-[#4F5FC9] dark:text-[#818CF8]"
+              >
+                <div className="w-7 h-7 rounded-full bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] flex items-center justify-center -mt-3 shadow-md shadow-[#4F5FC9]/30">
+                  <PlusCircle className="w-4 h-4" />
+                </div>
+                <span>Ride</span>
+              </Link>
+              <Link
+                to="/messages"
+                className={`relative flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/messages' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <div className="relative">
+                  <MessageSquare className="w-4 h-4" />
+                  {unreadChatCount > 0 && (
+                    <span className="absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                      {unreadChatCount > 99 ? '99+' : unreadChatCount}
+                    </span>
+                  )}
+                </div>
+                <span>Chat</span>
+              </Link>
+              <Link
+                to="/profile"
+                className={`flex flex-col items-center gap-1 p-1 text-[10px] font-semibold ${
+                  location.pathname === '/profile' ? 'text-[#4F5FC9] dark:text-[#818CF8]' : 'text-[#66738A] dark:text-[#B4C0D3]'
+                }`}
+              >
+                <User className="w-4 h-4" />
+                <span>Profile</span>
+              </Link>
+            </>
+          )}
         </nav>
       </div>
     </div>

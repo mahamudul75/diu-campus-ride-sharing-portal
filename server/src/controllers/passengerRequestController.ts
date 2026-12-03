@@ -398,7 +398,7 @@ async function notifyEligibleDriversOfNewRequest(params: {
 
     const [rows] = await db.query(
       `SELECT id FROM users
-       WHERE driver_status = 'approved' AND is_blocked = 0 AND id != ?${vehicleClause}
+       WHERE role = 'student' AND driver_status = 'approved' AND is_blocked = 0 AND id != ?${vehicleClause}
        LIMIT 25`,
       queryParams
     );
@@ -431,6 +431,10 @@ export async function createPassengerRequest(req: AuthRequest, res: Response): P
   try {
     if (!req.user) {
       res.status(401).json({ success: false, message: 'Not authenticated.' });
+      return;
+    }
+    if (req.user.role !== 'student') {
+      res.status(403).json({ success: false, message: 'Only student accounts can post passenger ride requests.' });
       return;
     }
     if (isTruthyDbFlag(req.user.is_blocked)) {
@@ -571,6 +575,10 @@ export async function getPassengerRequests(req: AuthRequest, res: Response): Pro
   try {
     if (!req.user) {
       res.status(401).json({ success: false, message: 'Not authenticated.' });
+      return;
+    }
+    if (req.user.role !== 'student') {
+      res.status(403).json({ success: false, message: 'Only student accounts can view personal passenger ride requests.' });
       return;
     }
     if (isTruthyDbFlag(req.user.is_blocked)) {
@@ -960,7 +968,7 @@ export async function getPassengerRequestById(req: AuthRequest, res: Response): 
     const passengerId = Number(pr.passenger_id);
     const isOwner = passengerId === req.user.id;
     const isAdmin = req.user.role === 'admin';
-    const isApprovedDriver = req.user.driver_status === 'approved';
+    const isApprovedDriver = req.user.role === 'student' && req.user.driver_status === 'approved';
 
     if (!isOwner && !isAdmin && !isApprovedDriver) {
       res.status(403).json({
@@ -1154,6 +1162,18 @@ export async function cancelPassengerRequest(req: AuthRequest, res: Response): P
     res.status(401).json({ success: false, message: 'Not authenticated.' });
     return;
   }
+  if (req.user.role !== 'student') {
+    res.status(403).json({ success: false, message: 'Only student accounts can cancel passenger ride requests.' });
+    return;
+  }
+  if (req.user.role !== 'student') {
+    res.status(403).json({ success: false, message: 'Only DIU student accounts can accept ride offers.' });
+    return;
+  }
+  if (req.user.role !== 'student') {
+    res.status(403).json({ success: false, message: 'Only DIU student accounts can reject ride offers.' });
+    return;
+  }
   if (isTruthyDbFlag(req.user.is_blocked)) {
     res.status(403).json({ success: false, message: 'Your account has been suspended by campus administration.' });
     return;
@@ -1188,7 +1208,7 @@ export async function cancelPassengerRequest(req: AuthRequest, res: Response): P
       return;
     }
 
-    if (Number(pr.passenger_id) !== req.user.id && req.user.role !== 'admin') {
+    if (Number(pr.passenger_id) !== req.user.id) {
       await conn.rollback();
       txActive = false;
       res.status(403).json({ success: false, message: 'You can only cancel your own ride requests.' });
@@ -1369,12 +1389,13 @@ export async function createDriverOffer(req: AuthRequest, res: Response): Promis
     }
 
     const [driverRows] = await conn.query(
-      'SELECT id, name, driver_status, vehicle_type, is_blocked FROM users WHERE id = ? FOR UPDATE',
+      'SELECT id, name, role, driver_status, vehicle_type, is_blocked FROM users WHERE id = ? FOR UPDATE',
       [req.user.id]
     );
     const driver = Array.isArray(driverRows) && driverRows.length > 0 ? (driverRows[0] as any) : null;
     if (
       !driver ||
+      driver.role !== 'student' ||
       driver.driver_status !== 'approved' ||
       isTruthyDbFlag(driver.is_blocked) ||
       (driver.vehicle_type !== 'bike' && driver.vehicle_type !== 'car')
@@ -1383,7 +1404,7 @@ export async function createDriverOffer(req: AuthRequest, res: Response): Promis
       txActive = false;
       res.status(403).json({
         success: false,
-        message: 'Only active approved drivers with a registered bike or car can submit offers.'
+        message: 'Only active approved student drivers with a registered bike or car can submit offers.'
       });
       return;
     }
@@ -1733,19 +1754,20 @@ export async function updateDriverOffer(req: AuthRequest, res: Response): Promis
     }
 
     const [driverRows] = await conn.query(
-      'SELECT id, driver_status, vehicle_type, is_blocked FROM users WHERE id = ? FOR UPDATE',
+      'SELECT id, role, driver_status, vehicle_type, is_blocked FROM users WHERE id = ? FOR UPDATE',
       [req.user.id]
     );
     const driver = Array.isArray(driverRows) && driverRows.length > 0 ? (driverRows[0] as any) : null;
     if (
       !driver ||
+      driver.role !== 'student' ||
       driver.driver_status !== 'approved' ||
       isTruthyDbFlag(driver.is_blocked) ||
       (driver.vehicle_type !== 'bike' && driver.vehicle_type !== 'car')
     ) {
       await conn.rollback();
       txActive = false;
-      res.status(403).json({ success: false, message: 'Approved active driver status is required.' });
+      res.status(403).json({ success: false, message: 'Approved active student driver status is required.' });
       return;
     }
     const driverVehicle = driver.vehicle_type as 'bike' | 'car';
@@ -2122,12 +2144,13 @@ export async function acceptDriverOffer(req: AuthRequest, res: Response): Promis
 
     // 8. Lock driver in users table to verify active approved driver status & vehicle_type
     const [driverRows] = await conn.query(
-      'SELECT id, name, driver_status, vehicle_type, is_blocked FROM users WHERE id = ? FOR UPDATE',
+      'SELECT id, name, role, driver_status, vehicle_type, is_blocked FROM users WHERE id = ? FOR UPDATE',
       [offer.driver_id]
     );
     const driver = Array.isArray(driverRows) && driverRows.length > 0 ? (driverRows[0] as any) : null;
     if (
       !driver ||
+      driver.role !== 'student' ||
       driver.driver_status !== 'approved' ||
       isTruthyDbFlag(driver.is_blocked) ||
       (driver.vehicle_type !== 'bike' && driver.vehicle_type !== 'car')

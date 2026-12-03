@@ -6,14 +6,14 @@ import {
   getMyRequests,
   getIncomingRequests
 } from '../controllers/requestController.ts';
-import { authenticateToken, requireApprovedDriver } from '../middleware/auth.ts';
+import { authenticateToken, requireStudent, requireApprovedDriver } from '../middleware/auth.ts';
 
 const router = express.Router();
 
-router.get('/mine', authenticateToken, getMyRequests);
+router.get('/mine', authenticateToken, requireStudent, getMyRequests);
 router.get('/incoming', authenticateToken, requireApprovedDriver, getIncomingRequests);
-router.patch('/:id/accept', authenticateToken, acceptRequest);
-router.patch('/:id/reject', authenticateToken, rejectRequest);
-router.patch('/:id/cancel', authenticateToken, cancelRequest);
+router.patch('/:id/accept', authenticateToken, requireApprovedDriver, acceptRequest);
+router.patch('/:id/reject', authenticateToken, requireApprovedDriver, rejectRequest);
+router.patch('/:id/cancel', authenticateToken, requireStudent, cancelRequest);
 
 export default router;

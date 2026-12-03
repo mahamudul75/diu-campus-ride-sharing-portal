@@ -22,7 +22,7 @@ import CampusMapPreview from '../components/CampusMapPreview.tsx';
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, isApprovedDriver } = useAuth();
+  const { user, isAdmin, isApprovedDriver } = useAuth();
   const [featuredRides, setFeaturedRides] = useState<Ride[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -45,6 +45,8 @@ export const LandingPage: React.FC = () => {
   const handleOfferRide = () => {
     if (!user) {
       navigate('/login?redirect=/rides/create');
+    } else if (isAdmin) {
+      navigate('/admin');
     } else if (isApprovedDriver) {
       navigate('/rides/create');
     } else {
@@ -78,22 +80,43 @@ export const LandingPage: React.FC = () => {
 
           {/* Two Hero Action Buttons - Verified High-Contrast in both themes */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-            <Link
-              to="/search"
-              className="w-full sm:w-auto px-8 py-4 rounded-xl bg-[#4F5FC9] hover:bg-[#404EB2] dark:bg-[#818CF8] dark:hover:bg-[#6B79F2] text-white dark:text-[#111827] font-extrabold text-sm shadow-lg shadow-[#4F5FC9]/20 dark:shadow-[#818CF8]/20 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-              Find a Ride
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+            {isAdmin ? (
+              <>
+                <Link
+                  to="/admin"
+                  className="w-full sm:w-auto px-8 py-4 rounded-xl bg-[#4F5FC9] hover:bg-[#404EB2] dark:bg-[#818CF8] dark:hover:bg-[#6B79F2] text-white dark:text-[#111827] font-extrabold text-sm shadow-lg shadow-[#4F5FC9]/20 dark:shadow-[#818CF8]/20 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Open Admin Portal
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  to="/admin/drivers"
+                  className="w-full sm:w-auto px-8 py-4 rounded-xl bg-[#FFFFFF] hover:bg-[#EEF0FA] dark:bg-[#243750] dark:hover:bg-[#2B3B56] text-[#253149] dark:text-[#F1F5FC] border border-[#DCE2EC] dark:border-[#34445D] font-bold text-sm transition-all flex items-center justify-center gap-2.5 cursor-pointer shadow-sm"
+                >
+                  Review Driver Approvals
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/search"
+                  className="w-full sm:w-auto px-8 py-4 rounded-xl bg-[#4F5FC9] hover:bg-[#404EB2] dark:bg-[#818CF8] dark:hover:bg-[#6B79F2] text-white dark:text-[#111827] font-extrabold text-sm shadow-lg shadow-[#4F5FC9]/20 dark:shadow-[#818CF8]/20 transition-all flex items-center justify-center gap-2.5 cursor-pointer"
+                >
+                  <Search className="w-4 h-4" />
+                  Find a Ride
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
 
-            <button
-              onClick={handleOfferRide}
-              className="w-full sm:w-auto px-8 py-4 rounded-xl bg-[#FFFFFF] hover:bg-[#EEF0FA] dark:bg-[#243750] dark:hover:bg-[#2B3B56] text-[#253149] dark:text-[#F1F5FC] border border-[#DCE2EC] dark:border-[#34445D] font-bold text-sm transition-all flex items-center justify-center gap-2.5 cursor-pointer shadow-sm"
-            >
-              <PlusCircle className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
-              Offer a Ride
-            </button>
+                <button
+                  onClick={handleOfferRide}
+                  className="w-full sm:w-auto px-8 py-4 rounded-xl bg-[#FFFFFF] hover:bg-[#EEF0FA] dark:bg-[#243750] dark:hover:bg-[#2B3B56] text-[#253149] dark:text-[#F1F5FC] border border-[#DCE2EC] dark:border-[#34445D] font-bold text-sm transition-all flex items-center justify-center gap-2.5 cursor-pointer shadow-sm"
+                >
+                  <PlusCircle className="w-4 h-4 text-[#4F5FC9] dark:text-[#818CF8]" />
+                  Offer a Ride
+                </button>
+              </>
+            )}
           </div>
 
           {/* Feature / Trust Strip */}
@@ -217,13 +240,17 @@ export const LandingPage: React.FC = () => {
           <div className="p-12 text-center bg-[#FFFFFF] dark:bg-[#1B2940] rounded-3xl border border-[#DCE2EC] dark:border-[#34445D] shadow-sm space-y-3">
             <Car className="w-10 h-10 text-[#66738A] dark:text-[#B4C0D3] mx-auto" />
             <h3 className="font-bold text-[#253149] dark:text-[#F1F5FC] text-sm">No Rides Listed Right Now</h3>
-            <p className="text-xs text-[#66738A] dark:text-[#B4C0D3]">Be the first student to offer a commute today.</p>
-            <Link
-              to="/become-driver"
-              className="inline-block mt-2 px-4 py-2 bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] text-xs font-bold rounded-xl"
-            >
-              Offer a Ride
-            </Link>
+            <p className="text-xs text-[#66738A] dark:text-[#B4C0D3]">
+              {isAdmin ? 'Student-posted campus commutes will appear here.' : 'Be the first student to offer a commute today.'}
+            </p>
+            {!isAdmin && (
+              <Link
+                to="/become-driver"
+                className="inline-block mt-2 px-4 py-2 bg-[#4F5FC9] dark:bg-[#818CF8] text-white dark:text-[#111827] text-xs font-bold rounded-xl"
+              >
+                Offer a Ride
+              </Link>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -266,10 +293,10 @@ export const LandingPage: React.FC = () => {
               </div>
               <div className="pt-2">
                 <Link
-                  to="/safety"
+                  to={isAdmin ? '/admin/reports' : '/safety'}
                   className="inline-flex items-center gap-2 px-6 py-3 bg-[#4F5FC9] hover:bg-[#404EB2] dark:bg-[#818CF8] dark:hover:bg-[#6B79F2] text-white dark:text-[#111827] font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md"
                 >
-                  Explore Safety Center <ArrowRight className="w-4 h-4" />
+                  {isAdmin ? 'Review Safety Reports' : 'Explore Safety Center'} <ArrowRight className="w-4 h-4" />
                 </Link>
               </div>
             </div>

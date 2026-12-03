@@ -25,7 +25,7 @@ import Spinner from '../components/Spinner.tsx';
 import { isDbFlagTrue, isDbFlagNotFalse } from '../utils/boolean.ts';
 
 export const ProfilePage: React.FC = () => {
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, isAdmin } = useAuth();
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -99,8 +99,16 @@ export const ProfilePage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (!user || isAdmin) {
+      setReviews([]);
+      setAvgRating(null);
+      setReviewCount(0);
+      setReviewsHasMore(false);
+      setLoadingReviews(false);
+      return;
+    }
     loadReviews(false);
-  }, [user?.id]);
+  }, [user?.id, isAdmin]);
 
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -174,12 +182,18 @@ export const ProfilePage: React.FC = () => {
     e.preventDefault();
     setSavingProfile(true);
     try {
-      const res = await api.put('/users/profile', {
-        name: name.trim(),
-        phone: phone.trim(),
-        bio: bio.trim() || null,
-        show_phone_to_accepted: showPhoneToAccepted ? 1 : 0
-      });
+      const payload = isAdmin
+        ? {
+            name: name.trim(),
+            phone: phone.trim()
+          }
+        : {
+            name: name.trim(),
+            phone: phone.trim(),
+            bio: bio.trim() || null,
+            show_phone_to_accepted: showPhoneToAccepted ? 1 : 0
+          };
+      const res = await api.put('/users/profile', payload);
 
       if (res.data?.success) {
         showToast('Profile updated.', 'success');
@@ -230,17 +244,34 @@ export const ProfilePage: React.FC = () => {
 
   return (
     <DashboardLayout
-      breadcrumbs={[{ label: 'Dashboard', path: '/dashboard' }, { label: 'Account Settings' }]}
-      title="Student Settings"
-      subtitle="Manage university credentials, profile photo, privacy, and reviews."
+      breadcrumbs={[
+        isAdmin ? { label: 'Admin', path: '/admin' } : { label: 'Dashboard', path: '/dashboard' },
+        { label: 'Account Settings' }
+      ]}
+      title={isAdmin ? 'Administrator Settings' : 'Student Settings'}
+      subtitle={
+        isAdmin
+          ? 'Manage your campus administrator contact info, photo, and password.'
+          : 'Manage university credentials, profile photo, privacy, and reviews.'
+      }
       actions={
-        <Link
-          to="/safety"
-          className="px-3.5 py-1.5 rounded-xl border border-[#D4DAE7] dark:border-[#34445E] bg-white dark:bg-[#1C2A40] hover:bg-[#E8ECF4] dark:hover:bg-[#24334B] text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] flex items-center gap-1.5 whitespace-nowrap"
-        >
-          <Shield className="w-3.5 h-3.5 text-[#515FC5] dark:text-[#818CF8]" />
-          Safety Center
-        </Link>
+        isAdmin ? (
+          <Link
+            to="/admin"
+            className="px-3.5 py-1.5 rounded-xl border border-[#D4DAE7] dark:border-[#34445E] bg-white dark:bg-[#1C2A40] hover:bg-[#E8ECF4] dark:hover:bg-[#24334B] text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Shield className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+            Admin Overview
+          </Link>
+        ) : (
+          <Link
+            to="/safety"
+            className="px-3.5 py-1.5 rounded-xl border border-[#D4DAE7] dark:border-[#34445E] bg-white dark:bg-[#1C2A40] hover:bg-[#E8ECF4] dark:hover:bg-[#24334B] text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Shield className="w-3.5 h-3.5 text-[#515FC5] dark:text-[#818CF8]" />
+            Safety Center
+          </Link>
+        )
       }
     >
       <div className="max-w-4xl space-y-6">
@@ -254,7 +285,7 @@ export const ProfilePage: React.FC = () => {
                 : 'border-transparent text-[#626E86] hover:text-[#222B42] dark:text-[#B0BCD0] dark:hover:text-white'
             }`}
           >
-            <User className="w-4 h-4" /> Profile & Privacy
+            <User className="w-4 h-4" /> {isAdmin ? 'Admin Profile' : 'Profile & Privacy'}
           </button>
           <button
             onClick={() => setActiveTab('password')}
@@ -289,11 +320,18 @@ export const ProfilePage: React.FC = () => {
                     <h2 className="text-base font-bold text-[#222B42] dark:text-[#F1F4FC]">
                       {user.name}
                     </h2>
-                    {isDbFlagTrue(user.student_verified) && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#515FC5] dark:text-[#818CF8]">
-                        <BadgeCheck className="w-3.5 h-3.5" />
-                        Verified Student
+                    {isAdmin ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-100/70 dark:bg-amber-950/40 px-2 py-0.5 rounded-full">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Administrator
                       </span>
+                    ) : (
+                      isDbFlagTrue(user.student_verified) && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#515FC5] dark:text-[#818CF8]">
+                          <BadgeCheck className="w-3.5 h-3.5" />
+                          Verified Student
+                        </span>
+                      )
                     )}
                     {isDbFlagTrue(user.email_verified) && (
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
@@ -305,7 +343,7 @@ export const ProfilePage: React.FC = () => {
                   <p className="text-xs text-[#626E86] dark:text-[#B0BCD0] font-mono">
                     {user.student_id} · {user.email}
                   </p>
-                  {avgRating !== null && (
+                  {!isAdmin && avgRating !== null && (
                     <p className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1 tabular-nums">
                       <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
                       {avgRating} average ({reviewCount} review{reviewCount === 1 ? '' : 's'})
@@ -364,10 +402,10 @@ export const ProfilePage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-3`}>
                   <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
                     <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
-                      Student ID
+                      {isAdmin ? 'Admin ID' : 'Student ID'}
                     </span>
                     <p className="text-xs font-mono font-bold text-[#222B42] dark:text-[#F1F4FC] mt-0.5 tabular-nums">
                       {user.student_id}
@@ -383,21 +421,23 @@ export const ProfilePage: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
-                    <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
-                      Driver Status
-                    </span>
-                    <div className="mt-1">
-                      <StatusBadge status={user.driver_status} size="sm" />
+                  {!isAdmin && (
+                    <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
+                      <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
+                        Driver Status
+                      </span>
+                      <div className="mt-1">
+                        <StatusBadge status={user.driver_status} size="sm" />
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
 
-              {/* Editable Contact & Bio Details */}
+              {/* Editable Contact & Privacy Details */}
               <div className="bg-[#F5F7FC] dark:bg-[#1C2A40] p-6 rounded-2xl border border-[#D4DAE7] dark:border-[#34445E] shadow-xs space-y-4">
                 <h2 className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] uppercase tracking-wider">
-                  Contact & Privacy Preferences
+                  {isAdmin ? 'Administrator Contact Details' : 'Contact & Privacy Preferences'}
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -434,93 +474,99 @@ export const ProfilePage: React.FC = () => {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] mb-1">
-                    Short Bio / Campus Department (Optional, max 300 chars)
-                  </label>
-                  <textarea
-                    rows={2}
-                    maxLength={300}
-                    placeholder="e.g. CSE Dept · Regular commuter between campus and residence"
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    className="w-full text-xs px-3.5 py-2.5 bg-white dark:bg-[#24334B] border border-[#D4DAE7] dark:border-[#34445E] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#515FC5] dark:focus:ring-[#818CF8] text-[#222B42] dark:text-[#F1F4FC]"
-                  />
-                </div>
-
-                <label className="flex items-start gap-2.5 p-3.5 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showPhoneToAccepted}
-                    onChange={(e) => setShowPhoneToAccepted(e.target.checked)}
-                    className="mt-0.5 rounded text-[#515FC5] focus:ring-[#515FC5]"
-                  />
-                  <div className="text-xs">
-                    <p className="font-bold text-[#222B42] dark:text-[#F1F4FC]">
-                      Share phone number with confirmed passengers
-                    </p>
-                    <p className="text-[11px] text-[#626E86] dark:text-[#B0BCD0]">
-                      When disabled, accepted passengers coordinate with you through in-app ride chat instead of seeing your phone number.
-                    </p>
-                  </div>
-                </label>
-              </div>
-
-              {/* Vehicle information */}
-              <div className="bg-[#F5F7FC] dark:bg-[#1C2A40] p-6 rounded-2xl border border-[#D4DAE7] dark:border-[#34445E] shadow-xs space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] uppercase tracking-wider flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#515FC5] dark:text-[#818CF8]" />
-                    Verified Vehicle Information
-                  </h2>
-                  {user.driver_status !== 'approved' && (
-                    <Link
-                      to="/become-driver"
-                      className="text-xs font-bold text-[#515FC5] dark:text-[#818CF8] hover:underline"
-                    >
-                      {user.driver_status === 'pending' ? 'View Application' : 'Apply as Driver'}
-                    </Link>
-                  )}
-                </div>
-
-                {user.vehicle_type || user.vehicle_model || user.vehicle_plate ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
-                      <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
-                        Vehicle Type
-                      </span>
-                      <p className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] mt-0.5 flex items-center gap-1.5 capitalize">
-                        {user.vehicle_type === 'bike' ? (
-                          <Bike className="w-3.5 h-3.5 text-[#515FC5] dark:text-[#818CF8]" />
-                        ) : (
-                          <Car className="w-3.5 h-3.5 text-[#515FC5] dark:text-[#818CF8]" />
-                        )}
-                        {user.vehicle_type || 'N/A'}
-                      </p>
+                {!isAdmin && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] mb-1">
+                        Short Bio / Campus Department (Optional, max 300 chars)
+                      </label>
+                      <textarea
+                        rows={2}
+                        maxLength={300}
+                        placeholder="e.g. CSE Dept · Regular commuter between campus and residence"
+                        value={bio}
+                        onChange={(e) => setBio(e.target.value)}
+                        className="w-full text-xs px-3.5 py-2.5 bg-white dark:bg-[#24334B] border border-[#D4DAE7] dark:border-[#34445E] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#515FC5] dark:focus:ring-[#818CF8] text-[#222B42] dark:text-[#F1F4FC]"
+                      />
                     </div>
-                    <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
-                      <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
-                        Vehicle Model
-                      </span>
-                      <p className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] mt-0.5">
-                        {user.vehicle_model || 'N/A'}
-                      </p>
-                    </div>
-                    <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
-                      <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
-                        Registration Plate
-                      </span>
-                      <p className="text-xs font-mono font-bold text-[#222B42] dark:text-[#F1F4FC] mt-0.5">
-                        {user.vehicle_plate || 'N/A'}
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-[#626E86] dark:text-[#B0BCD0]">
-                    No verified vehicle registered yet. Submit a driver application to get your vehicle approved by DIU transport administration.
-                  </p>
+
+                    <label className="flex items-start gap-2.5 p-3.5 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showPhoneToAccepted}
+                        onChange={(e) => setShowPhoneToAccepted(e.target.checked)}
+                        className="mt-0.5 rounded text-[#515FC5] focus:ring-[#515FC5]"
+                      />
+                      <div className="text-xs">
+                        <p className="font-bold text-[#222B42] dark:text-[#F1F4FC]">
+                          Share phone number with confirmed passengers
+                        </p>
+                        <p className="text-[11px] text-[#626E86] dark:text-[#B0BCD0]">
+                          When disabled, accepted passengers coordinate with you through in-app ride chat instead of seeing your phone number.
+                        </p>
+                      </div>
+                    </label>
+                  </>
                 )}
               </div>
+
+              {/* Vehicle information (Students only) */}
+              {!isAdmin && (
+                <div className="bg-[#F5F7FC] dark:bg-[#1C2A40] p-6 rounded-2xl border border-[#D4DAE7] dark:border-[#34445E] shadow-xs space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] uppercase tracking-wider flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#515FC5] dark:text-[#818CF8]" />
+                      Verified Vehicle Information
+                    </h2>
+                    {user.driver_status !== 'approved' && (
+                      <Link
+                        to="/become-driver"
+                        className="text-xs font-bold text-[#515FC5] dark:text-[#818CF8] hover:underline"
+                      >
+                        {user.driver_status === 'pending' ? 'View Application' : 'Apply as Driver'}
+                      </Link>
+                    )}
+                  </div>
+
+                  {user.vehicle_type || user.vehicle_model || user.vehicle_plate ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
+                        <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
+                          Vehicle Type
+                        </span>
+                        <p className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] mt-0.5 flex items-center gap-1.5 capitalize">
+                          {user.vehicle_type === 'bike' ? (
+                            <Bike className="w-3.5 h-3.5 text-[#515FC5] dark:text-[#818CF8]" />
+                          ) : (
+                            <Car className="w-3.5 h-3.5 text-[#515FC5] dark:text-[#818CF8]" />
+                          )}
+                          {user.vehicle_type || 'N/A'}
+                        </p>
+                      </div>
+                      <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
+                        <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
+                          Vehicle Model
+                        </span>
+                        <p className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] mt-0.5">
+                          {user.vehicle_model || 'N/A'}
+                        </p>
+                      </div>
+                      <div className="p-3 bg-white dark:bg-[#24334B] rounded-xl border border-[#D4DAE7] dark:border-[#34445E]">
+                        <span className="text-[10px] font-bold text-[#626E86] dark:text-[#B0BCD0] uppercase tracking-wider block">
+                          Registration Plate
+                        </span>
+                        <p className="text-xs font-mono font-bold text-[#222B42] dark:text-[#F1F4FC] mt-0.5">
+                          {user.vehicle_plate || 'N/A'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#626E86] dark:text-[#B0BCD0]">
+                      No verified vehicle registered yet. Submit a driver application to get your vehicle approved by DIU transport administration.
+                    </p>
+                  )}
+                </div>
+              )}
 
               <div className="flex justify-end">
                 <button
@@ -534,64 +580,66 @@ export const ProfilePage: React.FC = () => {
               </div>
             </form>
 
-            {/* User Ratings & Reviews Section */}
-            <div className="bg-[#F5F7FC] dark:bg-[#1C2A40] p-6 rounded-2xl border border-[#D4DAE7] dark:border-[#34445E] shadow-xs space-y-4">
-              <div className="flex items-center justify-between border-b border-[#D4DAE7]/50 dark:border-[#34445E] pb-3">
-                <h2 className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] uppercase tracking-wider flex items-center gap-1.5">
-                  <Star className="w-4 h-4 text-amber-500" />
-                  Ratings & Reviews Received
-                </h2>
-                <span className="text-xs font-mono font-bold text-[#626E86] dark:text-[#B0BCD0] tabular-nums">
-                  {avgRating !== null ? `${avgRating}/5 · ${reviewCount} total` : 'No reviews yet'}
-                </span>
-              </div>
+            {/* User Ratings & Reviews Section (Students only) */}
+            {!isAdmin && (
+              <div className="bg-[#F5F7FC] dark:bg-[#1C2A40] p-6 rounded-2xl border border-[#D4DAE7] dark:border-[#34445E] shadow-xs space-y-4">
+                <div className="flex items-center justify-between border-b border-[#D4DAE7]/50 dark:border-[#34445E] pb-3">
+                  <h2 className="text-xs font-bold text-[#222B42] dark:text-[#F1F4FC] uppercase tracking-wider flex items-center gap-1.5">
+                    <Star className="w-4 h-4 text-amber-500" />
+                    Ratings & Reviews Received
+                  </h2>
+                  <span className="text-xs font-mono font-bold text-[#626E86] dark:text-[#B0BCD0] tabular-nums">
+                    {avgRating !== null ? `${avgRating}/5 · ${reviewCount} total` : 'No reviews yet'}
+                  </span>
+                </div>
 
-              {loadingReviews ? (
-                <div className="py-4 flex justify-center">
-                  <Spinner size="sm" />
-                </div>
-              ) : reviews.length === 0 ? (
-                <p className="text-xs text-[#626E86] dark:text-[#B0BCD0]">
-                  Reviews from fellow DIU students will appear here after completed rides.
-                </p>
-              ) : (
-                <div className="divide-y divide-[#D4DAE7]/50 dark:divide-[#34445E]">
-                  {reviews.map((rv) => (
-                    <div key={rv.id} className="py-3 first:pt-0 last:pb-0 space-y-1 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#222B42] dark:text-[#F1F4FC]">
-                          {rv.reviewer_name || 'DIU Student'}
-                        </span>
-                        <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                          {rv.rating}/5 ★
-                        </span>
+                {loadingReviews ? (
+                  <div className="py-4 flex justify-center">
+                    <Spinner size="sm" />
+                  </div>
+                ) : reviews.length === 0 ? (
+                  <p className="text-xs text-[#626E86] dark:text-[#B0BCD0]">
+                    Reviews from fellow DIU students will appear here after completed rides.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#D4DAE7]/50 dark:divide-[#34445E]">
+                    {reviews.map((rv) => (
+                      <div key={rv.id} className="py-3 first:pt-0 last:pb-0 space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#222B42] dark:text-[#F1F4FC]">
+                            {rv.reviewer_name || 'DIU Student'}
+                          </span>
+                          <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                            {rv.rating}/5 ★
+                          </span>
+                        </div>
+                        {rv.pickup_name && rv.dest_name && (
+                          <p className="text-[11px] text-[#626E86] dark:text-[#B0BCD0]">
+                            {rv.pickup_name} → {rv.dest_name} ·{' '}
+                            {new Date(rv.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                          </p>
+                        )}
+                        {rv.comment && (
+                          <p className="text-[#222B42] dark:text-[#F1F4FC] leading-relaxed">{rv.comment}</p>
+                        )}
                       </div>
-                      {rv.pickup_name && rv.dest_name && (
-                        <p className="text-[11px] text-[#626E86] dark:text-[#B0BCD0]">
-                          {rv.pickup_name} → {rv.dest_name} ·{' '}
-                          {new Date(rv.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </p>
-                      )}
-                      {rv.comment && (
-                        <p className="text-[#222B42] dark:text-[#F1F4FC] leading-relaxed">{rv.comment}</p>
-                      )}
-                    </div>
-                  ))}
-                  {reviewsHasMore && (
-                    <div className="pt-3 flex justify-center">
-                      <button
-                        type="button"
-                        onClick={() => loadReviews(true)}
-                        disabled={loadingMoreReviews}
-                        className="px-4 py-1.5 rounded-xl border border-[#D4DAE7] dark:border-[#34445E] text-xs font-bold text-[#515FC5] dark:text-[#818CF8] hover:bg-[#E8ECF4] dark:hover:bg-[#24334B] cursor-pointer disabled:opacity-50"
-                      >
-                        {loadingMoreReviews ? 'Loading...' : 'Load More Reviews'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                    ))}
+                    {reviewsHasMore && (
+                      <div className="pt-3 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => loadReviews(true)}
+                          disabled={loadingMoreReviews}
+                          className="px-4 py-1.5 rounded-xl border border-[#D4DAE7] dark:border-[#34445E] text-xs font-bold text-[#515FC5] dark:text-[#818CF8] hover:bg-[#E8ECF4] dark:hover:bg-[#24334B] cursor-pointer disabled:opacity-50"
+                        >
+                          {loadingMoreReviews ? 'Loading...' : 'Load More Reviews'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <form

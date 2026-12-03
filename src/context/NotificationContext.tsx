@@ -122,7 +122,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   }, [user, loadingMoreNotifications, hasMoreNotifications, commitNotifState]);
 
   const refreshUnreadChatCount = useCallback(async () => {
-    if (!user) {
+    if (!user || user.role !== 'student') {
       setUnreadChatCount(0);
       return;
     }

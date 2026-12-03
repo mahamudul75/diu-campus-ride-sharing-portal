@@ -13,10 +13,10 @@ export async function getAdminStats(_req: AuthRequest, res: Response): Promise<v
       try {
         const [rows] = await db.query(
           `SELECT
-            COUNT(*) AS total_users,
-            SUM(CASE WHEN driver_status = 'approved' THEN 1 ELSE 0 END) AS approved_drivers,
-            SUM(CASE WHEN driver_status = 'pending' THEN 1 ELSE 0 END) AS pending_drivers,
-            SUM(CASE WHEN student_verified = 1 THEN 1 ELSE 0 END) AS verified_students
+            COUNT(CASE WHEN role = 'student' THEN 1 END) AS total_users,
+            SUM(CASE WHEN role = 'student' AND driver_status = 'approved' THEN 1 ELSE 0 END) AS approved_drivers,
+            SUM(CASE WHEN role = 'student' AND driver_status = 'pending' THEN 1 ELSE 0 END) AS pending_drivers,
+            SUM(CASE WHEN role = 'student' AND student_verified = 1 THEN 1 ELSE 0 END) AS verified_students
            FROM users`
         );
         return Array.isArray(rows) && rows.length > 0 ? (rows[0] as any) : {};
@@ -24,9 +24,9 @@ export async function getAdminStats(_req: AuthRequest, res: Response): Promise<v
         if (err?.code === 'ER_BAD_FIELD_ERROR') {
           const [rows] = await db.query(
             `SELECT
-              COUNT(*) AS total_users,
-              SUM(CASE WHEN driver_status = 'approved' THEN 1 ELSE 0 END) AS approved_drivers,
-              SUM(CASE WHEN driver_status = 'pending' THEN 1 ELSE 0 END) AS pending_drivers
+              COUNT(CASE WHEN role = 'student' THEN 1 END) AS total_users,
+              SUM(CASE WHEN role = 'student' AND driver_status = 'approved' THEN 1 ELSE 0 END) AS approved_drivers,
+              SUM(CASE WHEN role = 'student' AND driver_status = 'pending' THEN 1 ELSE 0 END) AS pending_drivers
              FROM users`
           );
           return Array.isArray(rows) && rows.length > 0 ? (rows[0] as any) : {};
@@ -243,10 +243,15 @@ export async function verifyStudent(req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    const [rows] = await db.query('SELECT id, name FROM users WHERE id = ?', [targetUserId]);
+    const [rows] = await db.query('SELECT id, name, role FROM users WHERE id = ?', [targetUserId]);
     const user = Array.isArray(rows) && rows.length > 0 ? (rows[0] as any) : null;
     if (!user) {
       res.status(404).json({ success: false, message: 'Student not found.' });
+      return;
+    }
+
+    if (user.role !== 'student') {
+      res.status(400).json({ success: false, message: 'Only student accounts can receive DIU student verification.' });
       return;
     }
 
@@ -425,7 +430,7 @@ export async function getPendingDrivers(req: AuthRequest, res: Response): Promis
       `SELECT id, student_id, name, email, phone, role, driver_status, 
               vehicle_type, vehicle_model, vehicle_plate, created_at
        FROM users 
-       WHERE driver_status = 'pending'
+       WHERE role = 'student' AND driver_status = 'pending'
        ORDER BY created_at ASC
        LIMIT ? OFFSET ?`,
       [limit + 1, offset]
@@ -491,8 +496,15 @@ export async function approveDriver(req: AuthRequest, res: Response): Promise<vo
     await conn.beginTransaction();
     txActive = true;
 
+    if (targetUserId === req.user?.id) {
+      await conn.rollback();
+      txActive = false;
+      res.status(403).json({ success: false, message: 'Administrators cannot approve themselves as drivers.' });
+      return;
+    }
+
     const [userRows] = await conn.query(
-      'SELECT id, driver_status, vehicle_type, vehicle_model, vehicle_plate FROM users WHERE id = ? FOR UPDATE',
+      'SELECT id, role, driver_status, vehicle_type, vehicle_model, vehicle_plate FROM users WHERE id = ? FOR UPDATE',
       [targetUserId]
     );
     const targetUser = Array.isArray(userRows) && userRows.length > 0 ? (userRows[0] as any) : null;
@@ -501,6 +513,13 @@ export async function approveDriver(req: AuthRequest, res: Response): Promise<vo
       await conn.rollback();
       txActive = false;
       res.status(404).json({ success: false, message: 'Student not found.' });
+      return;
+    }
+
+    if (targetUser.role !== 'student') {
+      await conn.rollback();
+      txActive = false;
+      res.status(400).json({ success: false, message: 'Only DIU student accounts can be approved as drivers.' });
       return;
     }
 
@@ -634,7 +653,7 @@ export async function rejectDriver(req: AuthRequest, res: Response): Promise<voi
     await conn.beginTransaction();
     txActive = true;
 
-    const [userRows] = await conn.query('SELECT id, driver_status FROM users WHERE id = ? FOR UPDATE', [
+    const [userRows] = await conn.query('SELECT id, role, driver_status FROM users WHERE id = ? FOR UPDATE', [
       targetUserId
     ]);
     const targetUser = Array.isArray(userRows) && userRows.length > 0 ? (userRows[0] as any) : null;
@@ -643,6 +662,13 @@ export async function rejectDriver(req: AuthRequest, res: Response): Promise<voi
       await conn.rollback();
       txActive = false;
       res.status(404).json({ success: false, message: 'Student not found.' });
+      return;
+    }
+
+    if (targetUser.role !== 'student') {
+      await conn.rollback();
+      txActive = false;
+      res.status(400).json({ success: false, message: 'Only DIU student accounts can have driver applications reviewed.' });
       return;
     }
 

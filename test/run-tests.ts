@@ -19,7 +19,9 @@ import {
   db,
   enableIsolatedTestMemoryDb,
   resetDbPoolForTesting,
-  addTestMessageRecordForTesting
+  addTestMessageRecordForTesting,
+  addTestAdminUserForTesting,
+  setTestUserDriverStatusForTesting
 } from '../server/src/config/db.ts';
 import apiRouter from '../server/src/routes/index.ts';
 import { getConversations, getOrCreateConversation } from '../server/src/controllers/chatController.ts';
@@ -37,6 +39,7 @@ import { approveDriver, rejectDriver } from '../server/src/controllers/adminCont
 import { shouldClearSessionOnAuthCheckError } from '../src/context/AuthContext.tsx';
 import {
   createPassengerRequest,
+  createDriverOffer,
   handlePassengerRequestError
 } from '../server/src/controllers/passengerRequestController.ts';
 import { generateToken } from '../server/src/utils/jwt.ts';
@@ -79,6 +82,11 @@ import {
   applyMarkNotificationRead
 } from '../src/utils/notificationState.ts';
 import { shouldShowRequestDetailsLoading } from '../src/utils/requestDetailsLoading.ts';
+import {
+  getRoleFlags,
+  resolvePostLoginRedirect,
+  resolveRouteAccessRedirect
+} from '../src/utils/roleAccess.ts';
 
 let passedTests = 0;
 let totalTests = 0;
@@ -3766,7 +3774,7 @@ async function runTests() {
     assert(p26ReqCall.status === 201 && p26ReqId > 0, 'Observer submits booking request on 2-seat ride');
 
     const p26AcceptCall = await callController(acceptRequest, {
-      user: { id: nusratId, name: 'Nusrat Driver', role: 'student' },
+      user: { id: nusratId, name: 'Nusrat Driver', role: 'student', driver_status: 'approved' },
       params: { id: String(p26ReqId) }
     });
     const [p26RideAfterRows] = await db.query('SELECT status, seats_available FROM rides WHERE id = ?', [p26RideId]);
@@ -5194,6 +5202,456 @@ async function runTests() {
         shouldShowRequestDetailsLoading(undefined, undefined) === false &&
         shouldShowRequestDetailsLoading('42', undefined) === false,
       'shouldShowRequestDetailsLoading shows spinner on initial/new request ID and skips spinner on post-action refresh of same ID'
+    );
+
+    // =========================================================================
+    // Phase 32: Strict Three-Role Separation & Multi-Admin Governance
+    // =========================================================================
+    console.log('\n[Phase 32: Strict Three-Role Separation & Multi-Admin Governance]');
+
+    // Register a clean non-driver student passenger for role boundary tests
+    const p32PassRegRes = await fetch(`${baseUrl}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin },
+      body: JSON.stringify({
+        name: 'Phase 32 Passenger',
+        student_id: '241-15-932',
+        email: 'phase32.passenger@diu.edu.bd',
+        phone: '01732000932',
+        password: 'Password123!',
+        confirm_password: 'Password123!'
+      })
+    });
+    const p32PassRegJson: any = await p32PassRegRes.json();
+    const p32PassCookie = extractAuthCookie(p32PassRegRes);
+    const p32PassId = Number(p32PassRegJson.user?.id);
+    assert(p32PassRegRes.status === 201 && Boolean(p32PassCookie) && p32PassId > 0, 'Creates clean Phase 32 passenger student');
+
+    // Create a clean ride (by approved driver), booking request, passenger request, and driver offer via controllers
+    const p32DepIso = new Date(Date.now() + 120 * 3600000).toISOString();
+    const p32RideCall = await callController(createRide, {
+      user: { id: 2, name: 'Tanvir Ahmed', role: 'student', driver_status: 'approved' },
+      body: {
+        pickup_name: 'DIU Smart City',
+        pickup_lat: 23.8768,
+        pickup_lng: 90.3202,
+        dest_name: 'Farmgate Overbridge',
+        dest_lat: 23.7561,
+        dest_lng: 90.3872,
+        departure_time: p32DepIso,
+        fare: 160,
+        seats_total: 3,
+        vehicle_type: 'car',
+        note: 'Phase 32 role separation fixture'
+      }
+    });
+    const p32RideId = Number(p32RideCall.body?.rideId);
+    assert(p32RideCall.status === 201 && p32RideId > 0, 'Approved driver creates Phase 32 fixture ride');
+
+    const p32BookCall = await callController(createRideRequest, {
+      user: { id: p32PassId, name: 'Phase 32 Passenger', role: 'student', driver_status: 'none' },
+      params: { id: String(p32RideId) }
+    });
+    const p32BookReqId = Number(p32BookCall.body?.requestId);
+    assert(p32BookCall.status === 201 && p32BookReqId > 0, 'Student passenger submits booking request on fixture ride');
+
+    const p32PrCall = await callController(createPassengerRequest, {
+      user: { id: p32PassId, name: 'Phase 32 Passenger', role: 'student', driver_status: 'none' },
+      body: {
+        pickup_name: 'DIU Green Campus',
+        pickup_lat: 23.8768,
+        pickup_lng: 90.3202,
+        dest_name: 'Dhanmondi 27',
+        dest_lat: 23.7509,
+        dest_lng: 90.3775,
+        departure_time: p32DepIso,
+        seats_needed: 1,
+        max_fare: 150,
+        vehicle_type: 'any'
+      }
+    });
+    const p32PrId = Number(p32PrCall.body?.requestId);
+    assert(p32PrCall.status === 201 && p32PrId > 0, 'Student passenger creates passenger trip request');
+
+    const p32OfferCall = await callController(createDriverOffer, {
+      user: { id: 2, name: 'Tanvir Ahmed', role: 'student', driver_status: 'approved' },
+      params: { id: String(p32PrId) },
+      body: {
+        fare: 155,
+        seats_offered: 1,
+        pickup_time: p32DepIso,
+        message: 'Can pick up on time'
+      }
+    });
+    const p32OfferId = Number(p32OfferCall.body?.offerId);
+    assert(p32OfferCall.status === 201 && p32OfferId > 0, 'Approved student driver submits driver offer');
+
+    // 1. Admin blocked (403) from all passenger & driver routes
+    const adminForbiddenCalls = await Promise.all([
+      fetch(`${baseUrl}/drivers/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ vehicle_type: 'car', vehicle_model: 'Sedan', vehicle_plate: 'Dhaka Metro-GA 11-9999' })
+      }),
+      fetch(`${baseUrl}/drivers/history`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/rides`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({
+          pickup_name: 'DIU Gate',
+          pickup_lat: 23.8768,
+          pickup_lng: 90.3202,
+          dest_name: 'Banani',
+          dest_lat: 23.7937,
+          dest_lng: 90.4066,
+          departure_time: p32DepIso,
+          fare: 120,
+          seats_total: 2,
+          vehicle_type: 'car'
+        })
+      }),
+      fetch(`${baseUrl}/rides/mine`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/rides/${p32RideId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ fare: 999 })
+      }),
+      fetch(`${baseUrl}/rides/${p32RideId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ status: 'open' })
+      }),
+      fetch(`${baseUrl}/rides/${p32RideId}/cancel`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/rides/${p32RideId}/complete`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/rides/${p32RideId}/requests`, {
+        method: 'POST',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/requests/mine`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/requests/incoming`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/requests/${p32BookReqId}/accept`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/requests/${p32BookReqId}/reject`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/requests/${p32BookReqId}/cancel`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/passenger-requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({
+          pickup_name: 'DIU Gate',
+          pickup_lat: 23.8768,
+          pickup_lng: 90.3202,
+          dest_name: 'Mirpur',
+          dest_lat: 23.8069,
+          dest_lng: 90.3687,
+          departure_time: p32DepIso,
+          seats_needed: 1,
+          offered_fare: 120
+        })
+      }),
+      fetch(`${baseUrl}/passenger-requests`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/passenger-requests/mine`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/passenger-requests/offers/mine`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/passenger-requests/${p32PrId}/cancel`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/passenger-requests/${p32PrId}/offers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ fare: 150 })
+      }),
+      fetch(`${baseUrl}/passenger-requests/offers/${p32OfferId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ fare: 145 })
+      }),
+      fetch(`${baseUrl}/passenger-requests/offers/${p32OfferId}/withdraw`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/passenger-requests/${p32PrId}/offers/${p32OfferId}/accept`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/passenger-requests/${p32PrId}/offers/${p32OfferId}/reject`, {
+        method: 'PATCH',
+        headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+      }),
+      fetch(`${baseUrl}/safety/emergency-contacts`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/safety/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ reported_user_id: p32PassId, reason: 'harassment', description: 'Admin cannot submit safety reports' })
+      }),
+      fetch(`${baseUrl}/safety/blocks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ blocked_user_id: p32PassId })
+      }),
+      fetch(`${baseUrl}/chat/conversations`, { headers: { Cookie: adminLogin.cookie } }),
+      fetch(`${baseUrl}/chat/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ participant_id: p32PassId, ride_id: p32RideId })
+      }),
+      fetch(`${baseUrl}/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+        body: JSON.stringify({ ride_id: p32RideId, reviewee_id: 2, rating: 5, comment: 'Admin cannot review' })
+      }),
+      fetch(`${baseUrl}/users/dashboard-stats`, { headers: { Cookie: adminLogin.cookie } })
+    ]);
+    assert(
+      adminForbiddenCalls.every((r) => r.status === 403),
+      `Admin receives 403 across all ${adminForbiddenCalls.length} passenger, driver, chat, review, and personal safety endpoints`
+    );
+
+    // 2. Admin retains administrative & account privileges
+    const adminMeRes = await fetch(`${baseUrl}/auth/me`, { headers: { Cookie: adminLogin.cookie } });
+    const adminStatsRes = await fetch(`${baseUrl}/admin/stats`, { headers: { Cookie: adminLogin.cookie } });
+    const adminInspectRideRes = await fetch(`${baseUrl}/rides/${p32RideId}`, { headers: { Cookie: adminLogin.cookie } });
+    const adminNotifRes = await fetch(`${baseUrl}/notifications`, { headers: { Cookie: adminLogin.cookie } });
+    const adminProfileRes = await fetch(`${baseUrl}/users/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+      body: JSON.stringify({ name: 'DIU Campus Admin', phone: '01700000001' })
+    });
+    assert(
+      adminMeRes.status === 200 &&
+        adminStatsRes.status === 200 &&
+        adminInspectRideRes.status === 200 &&
+        adminNotifRes.status === 200 &&
+        adminProfileRes.status === 200,
+      'Admin retains /auth/me, /admin/stats, read-only /rides/:id inspection, /notifications, and /users/profile updates'
+    );
+
+    // 3. Admin cannot self-approve, be approved/rejected/verified, or appear as a public student profile
+    const adminMeJson: any = await adminMeRes.json();
+    const primaryAdminId = Number(adminMeJson.user?.id || 1);
+    const adminSelfApprove = await fetch(`${baseUrl}/admin/drivers/${primaryAdminId}/approve`, {
+      method: 'PATCH',
+      headers: { Origin: trustedOrigin, Cookie: adminLogin.cookie }
+    });
+    const adminVerifySelf = await fetch(`${baseUrl}/admin/users/${primaryAdminId}/verify`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+      body: JSON.stringify({ student_verified: true })
+    });
+    const adminPublicProfile = await fetch(`${baseUrl}/users/${primaryAdminId}/public`, {
+      headers: { Cookie: p32PassCookie }
+    });
+    assert(
+      adminSelfApprove.status === 403 && adminVerifySelf.status === 400 && adminPublicProfile.status === 404,
+      'Blocks admin self-driver-approval (403), admin student verification (400), and public admin student profile (404)'
+    );
+
+    // 4. Multi-admin governance + defense-in-depth against corrupted admin driver_status
+    const secondAdminId = await addTestAdminUserForTesting({
+      student_id: 'ADMIN-002',
+      name: 'Secondary Campus Admin',
+      email: 'admin2@diu.edu.bd',
+      phone: '01700000002',
+      password_plain: 'SecondAdminPass123!',
+      driver_status: 'none'
+    });
+    const secondAdminLogin = await loginUser('admin2@diu.edu.bd', 'SecondAdminPass123!');
+    assert(secondAdminLogin.res.status === 200 && Boolean(secondAdminLogin.cookie), 'Second admin signs in cleanly');
+
+    const secondAdminApprovePrimary = await fetch(`${baseUrl}/admin/drivers/${primaryAdminId}/approve`, {
+      method: 'PATCH',
+      headers: { Origin: trustedOrigin, Cookie: secondAdminLogin.cookie }
+    });
+    const secondAdminRejectPrimary = await fetch(`${baseUrl}/admin/drivers/${primaryAdminId}/reject`, {
+      method: 'PATCH',
+      headers: { Origin: trustedOrigin, Cookie: secondAdminLogin.cookie }
+    });
+    const secondAdminStats = await fetch(`${baseUrl}/admin/stats`, {
+      headers: { Cookie: secondAdminLogin.cookie }
+    });
+    assert(
+      secondAdminApprovePrimary.status === 400 &&
+        secondAdminRejectPrimary.status === 400 &&
+        secondAdminStats.status === 200,
+      'Second admin can access admin stats (200) and cannot approve/reject another admin as driver (400)'
+    );
+
+    // Verify all admins receive safety_report notification
+    const studentReportCall = await callController(submitUserReport, {
+      user: { id: p32PassId, name: 'Phase 32 Passenger', role: 'student', driver_status: 'none' },
+      body: {
+        reported_user_id: 2,
+        ride_id: p32RideId,
+        reason: 'unsafe_driving',
+        description: 'Phase 32 multi-admin notification verification report'
+      }
+    });
+    const admin1Notifs: any = await (await fetch(`${baseUrl}/notifications`, { headers: { Cookie: adminLogin.cookie } })).json();
+    const admin2Notifs: any = await (
+      await fetch(`${baseUrl}/notifications`, { headers: { Cookie: secondAdminLogin.cookie } })
+    ).json();
+    assert(
+      studentReportCall.status === 201 &&
+        admin1Notifs.notifications.some((n: any) => n.type === 'safety_report') &&
+        admin2Notifs.notifications.some((n: any) => n.type === 'safety_report'),
+      'Both primary and secondary admins receive safety_report notifications'
+    );
+
+    // Self-block forbidden, multi-admin block allowed while >=1 active admin remains, last-admin block forbidden
+    const selfBlockAdmin = await fetch(`${baseUrl}/admin/users/${primaryAdminId}/block`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+      body: JSON.stringify({ is_blocked: true })
+    });
+    const blockSecondAdmin = await fetch(`${baseUrl}/admin/users/${secondAdminId}/block`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+      body: JSON.stringify({ is_blocked: true })
+    });
+    const unblockSecondAdmin = await fetch(`${baseUrl}/admin/users/${secondAdminId}/block`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: adminLogin.cookie },
+      body: JSON.stringify({ is_blocked: false })
+    });
+    assert(
+      selfBlockAdmin.status === 400 && blockSecondAdmin.status === 200 && unblockSecondAdmin.status === 200,
+      'Prevents admin self-block (400) while preserving multi-admin block/unblock governance (200)'
+    );
+
+    // Corrupted DB defense: even if an admin somehow has driver_status='approved' or 'pending', endpoints & stats stay locked
+    const baselineStats: any = await (await fetch(`${baseUrl}/admin/stats`, { headers: { Cookie: adminLogin.cookie } })).json();
+    try {
+      await setTestUserDriverStatusForTesting(secondAdminId, 'approved', {
+        vehicle_type: 'car',
+        vehicle_model: 'Corrupted Admin Vehicle',
+        vehicle_plate: 'FAKE-ADMIN-01'
+      });
+      const corruptedCreateRide = await fetch(`${baseUrl}/rides`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: secondAdminLogin.cookie },
+        body: JSON.stringify({
+          pickup_name: 'DIU Gate',
+          pickup_lat: 23.8768,
+          pickup_lng: 90.3202,
+          dest_name: 'Uttara',
+          dest_lat: 23.8742,
+          dest_lng: 90.398,
+          departure_time: p32DepIso,
+          fare: 120,
+          seats_total: 2,
+          vehicle_type: 'car'
+        })
+      });
+      const corruptedCreateOffer = await fetch(`${baseUrl}/passenger-requests/${p32PrId}/offers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: secondAdminLogin.cookie },
+        body: JSON.stringify({ fare: 140 })
+      });
+      const statsWithCorruptedApprovedAdmin: any = await (
+        await fetch(`${baseUrl}/admin/stats`, { headers: { Cookie: adminLogin.cookie } })
+      ).json();
+
+      await setTestUserDriverStatusForTesting(secondAdminId, 'pending');
+      const pendingDriversRes: any = await (
+        await fetch(`${baseUrl}/admin/drivers/pending`, { headers: { Cookie: adminLogin.cookie } })
+      ).json();
+
+      assert(
+        corruptedCreateRide.status === 403 &&
+          corruptedCreateOffer.status === 403 &&
+          Number(statsWithCorruptedApprovedAdmin.stats?.approved_drivers) ===
+            Number(baselineStats.stats?.approved_drivers) &&
+          Number(statsWithCorruptedApprovedAdmin.stats?.total_users) === Number(baselineStats.stats?.total_users) &&
+          !(pendingDriversRes.drivers || []).some((d: any) => d.id === secondAdminId),
+        'Rejects admin driver actions (403) and excludes admins from approved/pending driver stats even if driver_status is corrupted'
+      );
+    } finally {
+      await setTestUserDriverStatusForTesting(secondAdminId, 'none', {
+        vehicle_type: null,
+        vehicle_model: null,
+        vehicle_plate: null
+      });
+    }
+
+    // 5. Passenger vs Approved Student Driver boundary
+    const passPostRide = await fetch(`${baseUrl}/rides`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: p32PassCookie },
+      body: JSON.stringify({
+        pickup_name: 'DIU',
+        pickup_lat: 23.8768,
+        pickup_lng: 90.3202,
+        dest_name: 'Mirpur',
+        dest_lat: 23.8069,
+        dest_lng: 90.3687,
+        departure_time: p32DepIso,
+        fare: 120,
+        seats_total: 2,
+        vehicle_type: 'bike'
+      })
+    });
+    const passMyRides = await fetch(`${baseUrl}/rides/mine`, { headers: { Cookie: p32PassCookie } });
+    const passBrowseRequests = await fetch(`${baseUrl}/passenger-requests`, { headers: { Cookie: p32PassCookie } });
+    const driverAsPassengerReqMine = await fetch(`${baseUrl}/requests/mine`, { headers: { Cookie: driverLogin.cookie } });
+    const driverAsPassengerPrMine = await fetch(`${baseUrl}/passenger-requests/mine`, { headers: { Cookie: driverLogin.cookie } });
+    const driverOwnRides = await fetch(`${baseUrl}/rides/mine`, { headers: { Cookie: driverLogin.cookie } });
+    const driverBrowsePr = await fetch(`${baseUrl}/passenger-requests`, { headers: { Cookie: driverLogin.cookie } });
+    assert(
+      passPostRide.status === 403 &&
+        passMyRides.status === 403 &&
+        passBrowseRequests.status === 403 &&
+        driverAsPassengerReqMine.status === 200 &&
+        driverAsPassengerPrMine.status === 200 &&
+        driverOwnRides.status === 200 &&
+        driverBrowsePr.status === 200,
+      'Non-driver students are blocked from driver endpoints (403) while approved drivers retain both passenger and driver capabilities (200)'
+    );
+
+    // 6. Frontend pure roleAccess guard & redirect helpers
+    const corruptedAdminFlags = getRoleFlags({ role: 'admin', driver_status: 'approved' });
+    const approvedDriverFlags = getRoleFlags({ role: 'student', driver_status: 'approved' });
+    const passengerFlags = getRoleFlags({ role: 'student', driver_status: 'none' });
+    assert(
+      corruptedAdminFlags.isAdmin === true &&
+        corruptedAdminFlags.isStudent === false &&
+        corruptedAdminFlags.isApprovedDriver === false &&
+        corruptedAdminFlags.isPendingDriver === false &&
+        approvedDriverFlags.isStudent === true &&
+        approvedDriverFlags.isApprovedDriver === true &&
+        passengerFlags.isStudent === true &&
+        passengerFlags.isApprovedDriver === false,
+      'getRoleFlags strictly limits student/driver flags to role === student'
+    );
+
+    assert(
+      resolvePostLoginRedirect({ role: 'admin', driver_status: 'approved' }, '/dashboard') === '/admin' &&
+        resolvePostLoginRedirect({ role: 'admin', driver_status: 'none' }, '/admin/reports') === '/admin/reports' &&
+        resolvePostLoginRedirect({ role: 'student', driver_status: 'none' }, '/admin/users') === '/dashboard' &&
+        resolvePostLoginRedirect({ role: 'student', driver_status: 'approved' }, '/post-ride') === '/post-ride',
+      'resolvePostLoginRedirect keeps admin logins on /admin* and student logins out of /admin*'
+    );
+
+    assert(
+      resolveRouteAccessRedirect({ user: { role: 'admin', driver_status: 'approved', is_blocked: 0 }, pathname: '/dashboard', requireStudent: true }) === '/admin' &&
+        resolveRouteAccessRedirect({ user: { role: 'admin', driver_status: 'approved', is_blocked: 0 }, pathname: '/post-ride', requireDriver: true }) === '/admin' &&
+        resolveRouteAccessRedirect({ user: { role: 'admin', driver_status: 'none', is_blocked: 0 }, pathname: '/admin/users', requireAdmin: true }) === null &&
+        resolveRouteAccessRedirect({ user: { role: 'student', driver_status: 'none', is_blocked: 0 }, pathname: '/post-ride', requireDriver: true }) === '/become-driver' &&
+        resolveRouteAccessRedirect({ user: { role: 'student', driver_status: 'none', is_blocked: 0 }, pathname: '/admin', requireAdmin: true }) === '/dashboard' &&
+        resolveRouteAccessRedirect({ user: { role: 'student', driver_status: 'approved', is_blocked: 0 }, pathname: '/post-ride', requireStudent: true, requireDriver: true }) === null,
+      'resolveRouteAccessRedirect enforces strict Admin / Passenger / Approved Driver route access'
     );
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));

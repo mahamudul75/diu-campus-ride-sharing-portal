@@ -3,7 +3,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { LogIn, Mail, Lock, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import Spinner from '../components/Spinner.tsx';
-import { getSafeRedirectPath } from '../utils/validators.ts';
+import { resolvePostLoginRedirect } from '../utils/roleAccess.ts';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
@@ -11,7 +11,7 @@ export const LoginPage: React.FC = () => {
   const location = useLocation();
 
   const queryParams = new URLSearchParams(location.search);
-  const redirectPath = getSafeRedirectPath(queryParams.get('redirect'), '/dashboard');
+  const rawRedirect = queryParams.get('redirect');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,7 +32,7 @@ export const LoginPage: React.FC = () => {
     setSubmitting(false);
 
     if (result.success) {
-      navigate(redirectPath);
+      navigate(resolvePostLoginRedirect(result.user, rawRedirect));
     } else {
       setError(result.message || 'Login failed.');
     }
@@ -45,9 +45,9 @@ export const LoginPage: React.FC = () => {
           <div className="w-10 h-10 bg-[#DDE2FA]/70 dark:bg-[#24334B] text-[#515FC5] dark:text-[#818CF8] rounded-xl flex items-center justify-center mx-auto border border-[#515FC5]/20 dark:border-[#818CF8]/30">
             <LogIn className="w-5 h-5" />
           </div>
-          <h2 className="text-xl font-black text-[#222B42] dark:text-[#F1F4FC] tracking-tight">Sign In</h2>
+          <h2 className="text-xl font-black text-[#222B42] dark:text-[#F1F4FC] tracking-tight">Portal Sign In</h2>
           <p className="text-xs text-[#626E86] dark:text-[#B0BCD0]">
-            Use your DIU credentials to sign in.
+            Use your DIU campus account credentials to sign in.
           </p>
         </div>
 

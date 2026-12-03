@@ -8,13 +8,13 @@ import {
   getPublicStudentProfile,
   getDashboardStats
 } from '../controllers/userController.ts';
-import { authenticateToken } from '../middleware/auth.ts';
+import { authenticateToken, requireStudent } from '../middleware/auth.ts';
 import { sensitiveWriteLimiter } from '../middleware/rateLimiter.ts';
 
 const router = express.Router();
 
 router.get('/profile', authenticateToken, getProfile);
-router.get('/dashboard-stats', authenticateToken, getDashboardStats);
+router.get('/dashboard-stats', authenticateToken, requireStudent, getDashboardStats);
 router.put('/profile', authenticateToken, updateProfile);
 router.put('/password', authenticateToken, updatePassword);
 router.post('/avatar', authenticateToken, sensitiveWriteLimiter, uploadAvatar);

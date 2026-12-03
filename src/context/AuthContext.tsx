@@ -2,16 +2,18 @@ import { createContext, useContext, useState, useEffect, ReactNode } from 'react
 import api from '../services/api.ts';
 import { User } from '../types/index.ts';
 import { useToast } from './ToastContext.tsx';
+import { getRoleFlags } from '../utils/roleAccess.ts';
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  login: (email: string, password: string) => Promise<{ success: boolean; message?: string; user?: User }>;
   register: (formData: any) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   updateUser: (user: User) => void;
   refreshUser: () => Promise<void>;
   isAdmin: boolean;
+  isStudent: boolean;
   isApprovedDriver: boolean;
   isPendingDriver: boolean;
 }
@@ -69,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(res.data.user);
         localStorage.setItem('diu_user', JSON.stringify(res.data.user));
         showToast(res.data.message || 'Login successful', 'success');
-        return { success: true };
+        return { success: true, user: res.data.user as User };
       }
       return { success: false, message: res.data.message || 'Login failed' };
     } catch (err: any) {
@@ -114,9 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('diu_user', JSON.stringify(updatedUser));
   };
 
-  const isAdmin = user?.role === 'admin';
-  const isApprovedDriver = user?.driver_status === 'approved';
-  const isPendingDriver = user?.driver_status === 'pending';
+  const { isAdmin, isStudent, isApprovedDriver, isPendingDriver } = getRoleFlags(user);
 
   return (
     <AuthContext.Provider
@@ -129,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         updateUser,
         refreshUser,
         isAdmin,
+        isStudent,
         isApprovedDriver,
         isPendingDriver
       }}

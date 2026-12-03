@@ -18,6 +18,11 @@ export async function createRideRequest(req: AuthRequest, res: Response): Promis
     return;
   }
 
+  if (req.user.role !== 'student') {
+    res.status(403).json({ success: false, message: 'Only student accounts can request seats on rides.' });
+    return;
+  }
+
   const rideId = isPositiveIntId(req.params.id);
   if (!rideId) {
     res.status(400).json({ success: false, message: 'Invalid ride ID.' });
@@ -214,7 +219,10 @@ export async function getRideRequests(req: AuthRequest, res: Response): Promise<
       return;
     }
 
-    if (ride.driver_id !== req.user.id && req.user.role !== 'admin') {
+    if (
+      (req.user.role as string) !== 'admin' &&
+      ((req.user.role as string) !== 'student' || req.user.driver_status !== 'approved' || ride.driver_id !== req.user.id)
+    ) {
       res.status(403).json({ success: false, message: 'Access denied: You are not the driver of this ride.' });
       return;
     }
@@ -241,7 +249,6 @@ export async function getRideRequests(req: AuthRequest, res: Response): Promise<
     const requestRows = hasMore ? rawRows.slice(0, limit) : rawRows;
     const passengerIds = requestRows.map((r) => Number(r.passenger_id));
 
-    const isAdmin = req.user.role === 'admin';
     const [ratingsMap, extMap] = await Promise.all([
       getUserRatingSummaries(passengerIds),
       getUserExtendedFieldsBatch(passengerIds, { includeAvatar: true })
@@ -252,8 +259,8 @@ export async function getRideRequests(req: AuthRequest, res: Response): Promise<
       const ext = extMap.get(pid);
       const rating = ratingsMap.get(pid) || { avg_rating: null, review_count: 0 };
       const canSeePhone =
-        r.status === 'accepted' && ((ext?.show_phone_to_accepted ?? 1) !== 0 || isAdmin);
-      const canSeeEmail = isAdmin || r.status === 'accepted';
+        r.status === 'accepted' && (ext?.show_phone_to_accepted ?? 1) !== 0;
+      const canSeeEmail = req.user?.role === 'admin' || r.status === 'accepted';
       return {
         ...r,
         passenger_email: canSeeEmail ? r.passenger_email : null,
@@ -341,10 +348,14 @@ export async function acceptRequest(req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    if (ride.driver_id !== req.user.id && req.user.role !== 'admin') {
+    if (
+      req.user.role !== 'student' ||
+      req.user.driver_status !== 'approved' ||
+      ride.driver_id !== req.user.id
+    ) {
       await conn.rollback();
       txActive = false;
-      res.status(403).json({ success: false, message: 'Only the driver can accept this request.' });
+      res.status(403).json({ success: false, message: 'Only the approved driver of this ride can accept this request.' });
       return;
     }
 
@@ -509,10 +520,14 @@ export async function rejectRequest(req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    if (request.driver_id !== req.user.id && req.user.role !== 'admin') {
+    if (
+      req.user.role !== 'student' ||
+      req.user.driver_status !== 'approved' ||
+      request.driver_id !== req.user.id
+    ) {
       await conn.rollback();
       txActive = false;
-      res.status(403).json({ success: false, message: 'Only the driver can reject this request.' });
+      res.status(403).json({ success: false, message: 'Only the approved driver of this ride can reject this request.' });
       return;
     }
 
@@ -622,7 +637,7 @@ export async function cancelRequest(req: AuthRequest, res: Response): Promise<vo
       return;
     }
 
-    if (request.passenger_id !== req.user.id && req.user.role !== 'admin') {
+    if (req.user.role !== 'student' || request.passenger_id !== req.user.id) {
       await conn.rollback();
       txActive = false;
       res.status(403).json({ success: false, message: 'You can only cancel your own ride requests.' });
@@ -788,7 +803,6 @@ export async function getMyRequests(req: AuthRequest, res: Response): Promise<vo
     const driverIds = requestRows.map((r) => Number(r.driver_id)).filter(Boolean);
     const rideIds = Array.from(new Set(requestRows.map((r) => Number(r.ride_id)).filter(Boolean)));
 
-    const isAdmin = req.user.role === 'admin';
     const [ratingMap, extCache, reviewedRideIds] = await Promise.all([
       getUserRatingSummaries(driverIds),
       getUserExtendedFieldsBatch(driverIds, { includeAvatar: false }),
@@ -820,7 +834,7 @@ export async function getMyRequests(req: AuthRequest, res: Response): Promise<vo
       const ext = did ? extCache.get(did) : undefined;
       const rating = did ? ratingMap.get(did) : undefined;
       const allowPhone = r.status === 'accepted' && (ext?.show_phone_to_accepted ?? 1) !== 0;
-      const allowEmail = isAdmin || r.status === 'accepted';
+      const allowEmail = r.status === 'accepted';
 
       return {
         ...r,
@@ -864,7 +878,7 @@ export async function getIncomingRequests(req: AuthRequest, res: Response): Prom
       return;
     }
 
-    if (req.user.driver_status !== 'approved') {
+    if (req.user.role !== 'student' || req.user.driver_status !== 'approved') {
       res.status(403).json({
         success: false,
         message: 'Access denied: Only approved DIU student drivers can view incoming booking requests.'
@@ -901,7 +915,6 @@ export async function getIncomingRequests(req: AuthRequest, res: Response): Prom
       new Set(requestRows.map((r) => Number(r.passenger_id)).filter(Boolean))
     );
 
-    const isAdmin = req.user.role === 'admin';
     const [ratingsMap, extMap] = await Promise.all([
       getUserRatingSummaries(passengerIds),
       getUserExtendedFieldsBatch(passengerIds, { includeAvatar: true })
@@ -912,8 +925,8 @@ export async function getIncomingRequests(req: AuthRequest, res: Response): Prom
       const ext = extMap.get(pid);
       const rating = ratingsMap.get(pid) || { avg_rating: null, review_count: 0 };
       const canSeePhone =
-        r.status === 'accepted' && ((ext?.show_phone_to_accepted ?? 1) !== 0 || isAdmin);
-      const canSeeEmail = isAdmin || r.status === 'accepted';
+        r.status === 'accepted' && (ext?.show_phone_to_accepted ?? 1) !== 0;
+      const canSeeEmail = r.status === 'accepted';
       const distKm =
         r.pickup_lat !== undefined && r.dest_lat !== undefined
           ? calculateHaversineDistanceKm(Number(r.pickup_lat), Number(r.pickup_lng), Number(r.dest_lat), Number(r.dest_lng))
