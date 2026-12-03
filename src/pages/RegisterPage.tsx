@@ -77,9 +77,9 @@ export const RegisterPage: React.FC = () => {
           <div className="w-10 h-10 bg-[#DDE2FA]/70 dark:bg-[#24334B] text-[#515FC5] dark:text-[#818CF8] rounded-xl flex items-center justify-center mx-auto border border-[#515FC5]/20 dark:border-[#818CF8]/30">
             <ShieldCheck className="w-5 h-5" />
           </div>
-          <h2 className="text-xl font-black text-[#222B42] dark:text-[#F1F4FC] tracking-tight">Student Registration</h2>
+          <h2 className="text-xl font-black text-[#222B42] dark:text-[#F1F4FC] tracking-tight">Registration</h2>
           <p className="text-xs text-[#626E86] dark:text-[#B0BCD0]">
-            Join DIU campus ride sharing with your student email.
+            Join DIU campus ride sharing with your diu email.
           </p>
         </div>
 
