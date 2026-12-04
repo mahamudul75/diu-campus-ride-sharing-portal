@@ -11,7 +11,7 @@ interface RideCardProps {
   showBookButton?: boolean;
 }
 
-export const RideCard: React.FC<RideCardProps> = ({
+const RideCardComponent: React.FC<RideCardProps> = ({
   ride,
   onBookClick,
   showBookButton = true
@@ -46,6 +46,8 @@ export const RideCard: React.FC<RideCardProps> = ({
             <img
               src={ride.driver_avatar_url}
               alt={ride.driver_name || 'Driver'}
+              loading="lazy"
+              decoding="async"
               className="w-10 h-10 rounded-full object-cover border border-[#DCE2EC] dark:border-[#34445D]"
             />
           ) : (
@@ -144,4 +146,5 @@ export const RideCard: React.FC<RideCardProps> = ({
   );
 };
 
+export const RideCard = React.memo(RideCardComponent);
 export default RideCard;

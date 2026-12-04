@@ -2,7 +2,7 @@ import type { Response } from 'express';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { db, type IDatabaseConnection } from '../config/db.ts';
 import { isNonEmptyString, parsePaginationParams } from '../utils/validators.ts';
-import { getUserExtendedFields } from '../utils/dbHelpers.ts';
+import { getUserProfileRecord } from '../utils/dbHelpers.ts';
 
 export async function applyForDriver(req: AuthRequest, res: Response): Promise<void> {
   if (!req.user) {
@@ -158,18 +158,12 @@ export async function applyForDriver(req: AuthRequest, res: Response): Promise<v
   }
 
   try {
-    const [rows] = await db.query(
-      `SELECT id, student_id, name, email, phone, role, driver_status, 
-              vehicle_type, vehicle_model, vehicle_plate, is_blocked 
-       FROM users WHERE id = ?`,
-      [req.user.id]
-    );
-    const ext = await getUserExtendedFields(req.user.id);
+    const updatedUser = await getUserProfileRecord(req.user.id);
 
     res.status(200).json({
       success: true,
       message: 'Driver application submitted successfully. Pending campus admin verification.',
-      user: { ...(rows as any[])[0], ...ext }
+      user: updatedUser
     });
   } catch (error: any) {
     if (error?.isDatabaseUnavailable || error?.status === 503) {

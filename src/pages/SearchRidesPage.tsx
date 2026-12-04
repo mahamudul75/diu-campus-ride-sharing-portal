@@ -63,6 +63,7 @@ export const SearchRidesPage: React.FC = () => {
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const tileLayerRef = useRef<ResilientTileLayerHandle | null>(null);
   const userLocationMarkerRef = useRef<L.Marker | null>(null);
+  const osrmRouteCacheRef = useRef<Map<string, [number, number][]>>(new Map());
 
   const fetchRides = async (append = false, explicitFilters?: RideSearchFilters) => {
     const seq = ++fetchSeqRef.current;
@@ -249,6 +250,14 @@ export const SearchRidesPage: React.FC = () => {
         userLocationMarkerRef.current.remove();
         userLocationMarkerRef.current = null;
       }
+      if (markersLayerRef.current) {
+        markersLayerRef.current.clearLayers();
+        markersLayerRef.current = null;
+      }
+      if (tileLayerRef.current) {
+        tileLayerRef.current.remove();
+        tileLayerRef.current = null;
+      }
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -258,9 +267,12 @@ export const SearchRidesPage: React.FC = () => {
 
     if (!mapContainerRef.current) return;
 
+    let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
     if (mapInstanceRef.current) {
-      setTimeout(() => mapInstanceRef.current?.invalidateSize(), 100);
-      return;
+      invalidateTimer = setTimeout(() => mapInstanceRef.current?.invalidateSize(), 100);
+      return () => {
+        if (invalidateTimer) clearTimeout(invalidateTimer);
+      };
     }
 
     const map = L.map(mapContainerRef.current, {
@@ -275,24 +287,35 @@ export const SearchRidesPage: React.FC = () => {
     markersLayerRef.current = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
 
-    setTimeout(() => {
+    invalidateTimer = setTimeout(() => {
       map.invalidateSize();
     }, 150);
 
     let resizeObserver: ResizeObserver | null = null;
+    let resizeRafId: number | null = null;
     if (typeof ResizeObserver !== 'undefined' && mapContainerRef.current) {
       resizeObserver = new ResizeObserver(() => {
-        mapInstanceRef.current?.invalidateSize();
+        if (resizeRafId !== null) return;
+        resizeRafId = window.requestAnimationFrame(() => {
+          resizeRafId = null;
+          mapInstanceRef.current?.invalidateSize();
+        });
       });
       resizeObserver.observe(mapContainerRef.current);
     }
 
     return () => {
       locateSeqRef.current += 1;
+      if (invalidateTimer) clearTimeout(invalidateTimer);
+      if (resizeRafId !== null) window.cancelAnimationFrame(resizeRafId);
       resizeObserver?.disconnect();
       if (userLocationMarkerRef.current) {
         userLocationMarkerRef.current.remove();
         userLocationMarkerRef.current = null;
+      }
+      if (markersLayerRef.current) {
+        markersLayerRef.current.clearLayers();
+        markersLayerRef.current = null;
       }
       if (tileLayerRef.current) {
         tileLayerRef.current.remove();
@@ -433,42 +456,59 @@ export const SearchRidesPage: React.FC = () => {
       bounds.extend([pLat, pLng]);
       bounds.extend([dLat, dLng]);
 
-      // Draw OSRM route for selected ride
+      // Draw OSRM route for selected ride (use bounded route cache first)
       if (isSelected) {
-        axios
-          .get(
-            `https://router.project-osrm.org/route/v1/driving/${pLng},${pLat};${dLng},${dLat}?overview=full&geometries=geojson&alternatives=true`,
-            { timeout: 5000, signal: controller.signal }
-          )
-          .then((res: { data: { routes: any[] } }) => {
-            if (cancelled || !mapInstanceRef.current) return;
-            const routes = Array.isArray(res.data?.routes) ? res.data.routes : [];
-            if (routes.length > 0) {
-              const route = routes.reduce(
-                (shortest: any, candidate: any) =>
-                  Number(candidate.distance) < Number(shortest.distance) ? candidate : shortest,
-                routes[0]
-              );
-              const coords: [number, number][] = route.geometry.coordinates.map((c: [number, number]) => [c[1], c[0]]);
-              const line = L.polyline(coords, {
-                color: isDark ? '#818CF8' : '#4F5FC9',
-                weight: 5,
-                opacity: 0.95
-              });
-              line.on('click', () => setSelectedRide(r));
-              markersLayer.addLayer(line);
-            }
-          })
-          .catch((err: any) => {
-            if (cancelled || axios.isCancel(err) || controller.signal.aborted || !mapInstanceRef.current) return;
-            const line = L.polyline([[pLat, pLng], [dLat, dLng]], {
-              color: isDark ? '#818CF8' : '#4F5FC9',
-              weight: 4,
-              opacity: 0.85,
-              dashArray: '8, 12'
-            });
-            markersLayer.addLayer(line);
+        const routeKey = `${pLat.toFixed(5)},${pLng.toFixed(5)};${dLat.toFixed(5)},${dLng.toFixed(5)}`;
+        const cachedCoords = osrmRouteCacheRef.current.get(routeKey);
+        if (cachedCoords) {
+          const line = L.polyline(cachedCoords, {
+            color: isDark ? '#818CF8' : '#4F5FC9',
+            weight: 5,
+            opacity: 0.95
           });
+          line.on('click', () => setSelectedRide(r));
+          markersLayer.addLayer(line);
+        } else {
+          axios
+            .get(
+              `https://router.project-osrm.org/route/v1/driving/${pLng},${pLat};${dLng},${dLat}?overview=full&geometries=geojson&alternatives=true`,
+              { timeout: 5000, signal: controller.signal }
+            )
+            .then((res: { data: { routes: any[] } }) => {
+              if (cancelled || !mapInstanceRef.current) return;
+              const routes = Array.isArray(res.data?.routes) ? res.data.routes : [];
+              if (routes.length > 0) {
+                const route = routes.reduce(
+                  (shortest: any, candidate: any) =>
+                    Number(candidate.distance) < Number(shortest.distance) ? candidate : shortest,
+                  routes[0]
+                );
+                const coords: [number, number][] = route.geometry.coordinates.map((c: [number, number]) => [c[1], c[0]]);
+                if (osrmRouteCacheRef.current.size >= 50) {
+                  const oldest = osrmRouteCacheRef.current.keys().next().value;
+                  if (oldest !== undefined) osrmRouteCacheRef.current.delete(oldest);
+                }
+                osrmRouteCacheRef.current.set(routeKey, coords);
+                const line = L.polyline(coords, {
+                  color: isDark ? '#818CF8' : '#4F5FC9',
+                  weight: 5,
+                  opacity: 0.95
+                });
+                line.on('click', () => setSelectedRide(r));
+                markersLayer.addLayer(line);
+              }
+            })
+            .catch((err: any) => {
+              if (cancelled || axios.isCancel(err) || controller.signal.aborted || !mapInstanceRef.current) return;
+              const line = L.polyline([[pLat, pLng], [dLat, dLng]], {
+                color: isDark ? '#818CF8' : '#4F5FC9',
+                weight: 4,
+                opacity: 0.85,
+                dashArray: '8, 12'
+              });
+              markersLayer.addLayer(line);
+            });
+        }
       } else {
         const line = L.polyline([[pLat, pLng], [dLat, dLng]], {
           color: isDark ? '#34445D' : '#DCE2EC',

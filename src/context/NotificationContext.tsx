@@ -1,4 +1,13 @@
-import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  ReactNode
+} from 'react';
 import api from '../services/api.ts';
 import { NotificationItem, ChatMessage } from '../types/index.ts';
 import { useAuth } from './AuthContext.tsx';
@@ -44,6 +53,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const notificationsLengthRef = useRef(0);
   const notifStateRef = useRef<NotificationStateSnapshot>({ notifications: [], unreadCount: 0 });
   const markingReadIdsRef = useRef<Set<number>>(new Set());
+  const seenWsMessageIdsRef = useRef<Set<number>>(new Set());
 
   const commitNotifState = useCallback((next: NotificationStateSnapshot) => {
     notifStateRef.current = next;
@@ -51,10 +61,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     setNotifications(next.notifications);
     setUnreadCount(next.unreadCount);
   }, []);
-
-  useEffect(() => {
-    notificationsLengthRef.current = notifications.length;
-  }, [notifications.length]);
 
   const setActiveConversationId = useCallback((id: number | null) => {
     activeConversationIdRef.current = id;
@@ -179,36 +185,35 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     }
 
     hasLoadedExtraPagesRef.current = false;
+    seenWsMessageIdsRef.current.clear();
     refreshNotificationsRef.current();
     refreshUnreadChatCountRef.current();
 
+    let pollTick = 0;
     const pollTimer = setInterval(() => {
       if (document.hidden) return;
-      // If WebSocket is connected and healthy, reduce background polling frequency or rely on WS
+      pollTick += 1;
+      // When WebSocket is connected and healthy, keep a deterministic 75s fallback heartbeat check
       const isWsHealthy = wsRef.current && wsRef.current.readyState === WebSocket.OPEN;
-      if (isWsHealthy && Math.random() > 0.33) {
-        // Skip ~2/3 of background polls when WS is healthy, keeping light heartbeat check
+      if (isWsHealthy && pollTick % 3 !== 0) {
         return;
       }
       refreshNotificationsRef.current();
       refreshUnreadChatCountRef.current();
     }, 25000);
 
-    const handleVisibilityChange = () => {
-      if (!document.hidden) {
-        refreshNotificationsRef.current();
-        refreshUnreadChatCountRef.current();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
     let intentionalClose = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempts = 0;
+    let hasConnectedOnce = false;
     const maxReconnectAttempts = 6;
 
     const connectWebSocket = () => {
       if (intentionalClose || wsRef.current) return;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       try {
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
@@ -216,6 +221,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
         ws.onopen = () => {
           reconnectAttempts = 0;
+          if (hasConnectedOnce) {
+            refreshNotificationsRef.current();
+            refreshUnreadChatCountRef.current();
+          }
+          hasConnectedOnce = true;
         };
 
         ws.onmessage = (evt) => {
@@ -235,15 +245,27 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
                 showToast(incoming.title, 'info');
               }
             } else if (payload?.event === 'chat:message' && payload.message) {
+              const incomingMessage = payload.message as ChatMessage;
+              const msgId = Number(incomingMessage.id);
+              if (Number.isInteger(msgId) && msgId > 0) {
+                if (seenWsMessageIdsRef.current.has(msgId)) {
+                  return;
+                }
+                if (seenWsMessageIdsRef.current.size >= 200) {
+                  const oldest = seenWsMessageIdsRef.current.values().next().value;
+                  if (oldest !== undefined) seenWsMessageIdsRef.current.delete(oldest);
+                }
+                seenWsMessageIdsRef.current.add(msgId);
+              }
               const incomingConversationId = Number(payload.conversationId);
               setLastWsMessage({
                 conversationId: incomingConversationId,
-                message: payload.message as ChatMessage
+                message: incomingMessage
               });
               if (
                 shouldIncrementUnreadChatCount({
                   currentUserId: user.id,
-                  senderId: Number(payload.message.sender_id),
+                  senderId: Number(incomingMessage.sender_id),
                   incomingConversationId,
                   activeConversationId: activeConversationIdRef.current
                 })
@@ -275,12 +297,36 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        refreshNotificationsRef.current();
+        refreshUnreadChatCountRef.current();
+        if (!wsRef.current) {
+          reconnectAttempts = 0;
+          connectWebSocket();
+        }
+      }
+    };
+
+    const handleOnline = () => {
+      reconnectAttempts = 0;
+      refreshNotificationsRef.current();
+      refreshUnreadChatCountRef.current();
+      if (!wsRef.current) {
+        connectWebSocket();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('online', handleOnline);
+
     connectWebSocket();
 
     return () => {
       intentionalClose = true;
       clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('online', handleOnline);
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
       }
@@ -291,7 +337,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id, showToast, commitNotifState]);
 
-  const markAsRead = async (id: number) => {
+  const markAsRead = useCallback(async (id: number) => {
     const existing = notifStateRef.current.notifications.find((n) => n.id === id);
     if (existing && isDbFlagTrue(existing.is_read)) {
       return;
@@ -314,9 +360,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     } finally {
       markingReadIdsRef.current.delete(id);
     }
-  };
+  }, [commitNotifState]);
 
-  const markAllAsRead = async () => {
+  const markAllAsRead = useCallback(async () => {
     try {
       await api.patch('/notifications/read-all');
       commitNotifState({
@@ -326,9 +372,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore
     }
-  };
+  }, [commitNotifState]);
 
-  const deleteNotification = async (id: number) => {
+  const deleteNotification = useCallback(async (id: number) => {
     try {
       await api.delete(`/notifications/${id}`);
       const prev = notifStateRef.current;
@@ -342,26 +388,43 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore
     }
-  };
+  }, [commitNotifState]);
+
+  const contextValue = useMemo(
+    () => ({
+      notifications,
+      unreadCount,
+      unreadChatCount,
+      hasMoreNotifications,
+      loadingMoreNotifications,
+      lastWsMessage,
+      setActiveConversationId,
+      refreshNotifications,
+      loadMoreNotifications,
+      refreshUnreadChatCount,
+      markAsRead,
+      markAllAsRead,
+      deleteNotification
+    }),
+    [
+      notifications,
+      unreadCount,
+      unreadChatCount,
+      hasMoreNotifications,
+      loadingMoreNotifications,
+      lastWsMessage,
+      setActiveConversationId,
+      refreshNotifications,
+      loadMoreNotifications,
+      refreshUnreadChatCount,
+      markAsRead,
+      markAllAsRead,
+      deleteNotification
+    ]
+  );
 
   return (
-    <NotificationContext.Provider
-      value={{
-        notifications,
-        unreadCount,
-        unreadChatCount,
-        hasMoreNotifications,
-        loadingMoreNotifications,
-        lastWsMessage,
-        setActiveConversationId,
-        refreshNotifications,
-        loadMoreNotifications,
-        refreshUnreadChatCount,
-        markAsRead,
-        markAllAsRead,
-        deleteNotification
-      }}
-    >
+    <NotificationContext.Provider value={contextValue}>
       {children}
     </NotificationContext.Provider>
   );

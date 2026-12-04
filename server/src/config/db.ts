@@ -1705,18 +1705,28 @@ async function executeMemoryQuery(sql: string, params: any[] = []): Promise<[any
   }
 
   if (lower.startsWith('insert into notifications')) {
-    const notif: NotificationRecord = {
-      id: memoryStore.nextNotificationId++,
-      user_id: Number(params[0]),
-      type: params[1],
-      title: params[2],
-      message: params[3],
-      link: params[4] ?? null,
-      is_read: 0,
-      created_at: new Date().toISOString()
-    };
-    memoryStore.notifications.push(notif);
-    return [{ insertId: notif.id, affectedRows: 1 }, []];
+    const colsPerRow = 5;
+    const rowCount = Math.max(1, Math.floor(params.length / colsPerRow));
+    let firstInsertId = 0;
+    const createdAt = new Date().toISOString();
+    for (let i = 0; i < rowCount; i++) {
+      const base = i * colsPerRow;
+      const notif: NotificationRecord = {
+        id: memoryStore.nextNotificationId++,
+        user_id: Number(params[base]),
+        type: params[base + 1],
+        title: params[base + 2],
+        message: params[base + 3],
+        link: params[base + 4] ?? null,
+        is_read: 0,
+        created_at: createdAt
+      };
+      if (i === 0) {
+        firstInsertId = notif.id;
+      }
+      memoryStore.notifications.push(notif);
+    }
+    return [{ insertId: firstInsertId, affectedRows: rowCount }, []];
   }
 
   if (lower.startsWith('insert into conversations')) {

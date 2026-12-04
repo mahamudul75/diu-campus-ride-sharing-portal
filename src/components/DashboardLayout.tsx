@@ -52,6 +52,11 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const profileDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setMobileSidebarOpen(false);
+    setProfileDropdownOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (profileDropdownRef.current && !profileDropdownRef.current.contains(e.target as Node)) {
         setProfileDropdownOpen(false);

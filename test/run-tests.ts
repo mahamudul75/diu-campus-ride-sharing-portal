@@ -13,8 +13,10 @@ import http from 'http';
 import net from 'net';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import { WebSocket } from 'ws';
 import {
   db,
   enableIsolatedTestMemoryDb,
@@ -24,7 +26,9 @@ import {
   setTestUserDriverStatusForTesting
 } from '../server/src/config/db.ts';
 import apiRouter from '../server/src/routes/index.ts';
-import { getConversations, getOrCreateConversation } from '../server/src/controllers/chatController.ts';
+import { gzipCompressionMiddleware } from '../server/src/middleware/compression.ts';
+import { initWebSocketServer, closeWebSocketServer } from '../server/src/realtime/wsServer.ts';
+import { getConversations, getOrCreateConversation, sendMessage } from '../server/src/controllers/chatController.ts';
 import { createRideRequest, acceptRequest } from '../server/src/controllers/requestController.ts';
 import { createRide } from '../server/src/controllers/rideController.ts';
 import { createReview } from '../server/src/controllers/reviewController.ts';
@@ -40,6 +44,9 @@ import { shouldClearSessionOnAuthCheckError } from '../src/context/AuthContext.t
 import {
   createPassengerRequest,
   createDriverOffer,
+  acceptDriverOffer,
+  rejectDriverOffer,
+  resetPassengerRequestExpiryCacheForTesting,
   handlePassengerRequestError
 } from '../server/src/controllers/passengerRequestController.ts';
 import { generateToken } from '../server/src/utils/jwt.ts';
@@ -61,6 +68,7 @@ import {
   resetSmtpTransporterForTesting
 } from '../server/src/utils/mailer.ts';
 import {
+  createNotificationsBatch,
   ensureUpcomingRideRemindersForUser,
   resetReminderCheckCacheForTesting
 } from '../server/src/services/notificationService.ts';
@@ -5653,6 +5661,343 @@ async function runTests() {
         resolveRouteAccessRedirect({ user: { role: 'student', driver_status: 'approved', is_blocked: 0 }, pathname: '/post-ride', requireStudent: true, requireDriver: true }) === null,
       'resolveRouteAccessRedirect enforces strict Admin / Passenger / Approved Driver route access'
     );
+
+    // =========================================================================
+    // Phase 33: Performance, Query Batching, Compression & WebSocket Hardening
+    // =========================================================================
+    console.log('\n[Phase 33: Performance, Batching, Compression & WebSocket Hardening]');
+
+    // 1. Admin GET /api/users/profile bugfix & single-query profile loading
+    const { result: adminGetProfileRes, queries: adminProfileQueries } = await captureQueries(async () => {
+      const r = await fetch(`${baseUrl}/users/profile`, { headers: { Cookie: adminLogin.cookie } });
+      return { status: r.status, json: (await r.json()) as any };
+    });
+    const adminProfileUserSelects = adminProfileQueries.filter((q) =>
+      q.sql.toLowerCase().includes('from users where id = ?')
+    );
+    const adminStatsForbiddenRes = await fetch(`${baseUrl}/users/dashboard-stats`, {
+      headers: { Cookie: adminLogin.cookie }
+    });
+    assert(
+      adminGetProfileRes.status === 200 &&
+        adminGetProfileRes.json.user?.role === 'admin' &&
+        adminProfileUserSelects.length === 2 &&
+        adminStatsForbiddenRes.status === 403,
+      'Admin GET /api/users/profile succeeds (200) in single profile query while /users/dashboard-stats stays 403'
+    );
+
+    const { result: studentUpdateRes, queries: studentUpdateQueries } = await captureQueries(async () => {
+      const r = await fetch(`${baseUrl}/users/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Origin: trustedOrigin, Cookie: p32PassCookie },
+        body: JSON.stringify({ name: 'Phase 32 Passenger Updated', phone: '01732000932', bio: 'Fast learner' })
+      });
+      return { status: r.status, json: (await r.json()) as any };
+    });
+    const updateUserSelects = studentUpdateQueries.filter((q) =>
+      q.sql.toLowerCase().includes('from users where id = ?')
+    );
+    assert(
+      studentUpdateRes.status === 200 &&
+        studentUpdateRes.json.user?.bio === 'Fast learner' &&
+        updateUserSelects.length === 2,
+      'PUT /api/users/profile uses single post-update profile SELECT via getUserProfileRecord'
+    );
+
+    // 2. Controller guard parity & accurate error message on createRide / acceptDriverOffer / rejectDriverOffer
+    const nonDriverCreateRide = await callController(createRide, {
+      user: { id: p32PassId, name: 'Phase 32 Passenger', role: 'student', driver_status: 'none' },
+      body: {}
+    });
+    const adminAcceptOfferDirect = await callController(acceptDriverOffer, {
+      user: { id: primaryAdminId, name: 'Admin', role: 'admin', driver_status: 'approved' },
+      params: { id: String(p32PrId), offerId: String(p32OfferId) }
+    });
+    const adminRejectOfferDirect = await callController(rejectDriverOffer, {
+      user: { id: primaryAdminId, name: 'Admin', role: 'admin', driver_status: 'approved' },
+      params: { id: String(p32PrId), offerId: String(p32OfferId) }
+    });
+    assert(
+      nonDriverCreateRide.status === 403 &&
+        String(nonDriverCreateRide.body?.message || '').includes('can post rides') &&
+        adminAcceptOfferDirect.status === 403 &&
+        adminRejectOfferDirect.status === 403,
+      'createRide reports accurate message and acceptDriverOffer/rejectDriverOffer enforce student role defense-in-depth'
+    );
+
+    // 3. Batch notification insertion & multi-admin safety report batching
+    const batchUniqueTitle = `Batch Test ${Date.now()}`;
+    const { result: batchOk, queries: batchNotifQueries } = await captureQueries(() =>
+      createNotificationsBatch([
+        { userId: p32PassId, type: 'ride_update', title: batchUniqueTitle, message: 'First batch row', link: '/rides/1' },
+        { userId: 2, type: 'ride_update', title: batchUniqueTitle, message: 'Second batch row', link: '/rides/1' },
+        { userId: primaryAdminId, type: 'ride_update', title: batchUniqueTitle, message: 'Third batch row', link: '/rides/1' }
+      ])
+    );
+    const batchInsertQueries = batchNotifQueries.filter((q) =>
+      q.sql.toLowerCase().startsWith('insert into notifications')
+    );
+    const [nPassJson, nDriverJson, nAdminJson]: any[] = await Promise.all([
+      fetch(`${baseUrl}/notifications`, { headers: { Cookie: p32PassCookie } }).then((r) => r.json()),
+      fetch(`${baseUrl}/notifications`, { headers: { Cookie: driverLogin.cookie } }).then((r) => r.json()),
+      fetch(`${baseUrl}/notifications`, { headers: { Cookie: adminLogin.cookie } }).then((r) => r.json())
+    ]);
+    const nPass = (nPassJson.notifications || []).find((n: any) => n.title === batchUniqueTitle);
+    const nDriver = (nDriverJson.notifications || []).find((n: any) => n.title === batchUniqueTitle);
+    const nAdmin = (nAdminJson.notifications || []).find((n: any) => n.title === batchUniqueTitle);
+    assert(
+      batchOk === true &&
+        batchInsertQueries.length === 1 &&
+        Boolean(nPass) &&
+        Boolean(nDriver) &&
+        Boolean(nAdmin) &&
+        Number(nPass.id) < Number(nDriver.id) &&
+        Number(nDriver.id) < Number(nAdmin.id),
+      'createNotificationsBatch inserts 3 rows in 1 SQL statement with sequential auto-increment IDs'
+    );
+
+    const { result: batchReportRes, queries: batchReportQueries } = await captureQueries(() =>
+      callController(submitUserReport, {
+        user: { id: p32PassId, name: 'Phase 32 Passenger', role: 'student', driver_status: 'none' },
+        body: {
+          reported_user_id: 2,
+          ride_id: p32RideId,
+          reason: 'other',
+          description: 'Phase 33 multi-admin notification batch check'
+        }
+      })
+    );
+    const reportNotifInserts = batchReportQueries.filter((q) =>
+      q.sql.toLowerCase().startsWith('insert into notifications')
+    );
+    assert(
+      batchReportRes.status === 201 && reportNotifInserts.length === 1,
+      'submitUserReport notifies multiple admins via 1 batched INSERT query'
+    );
+
+    // 4. Passenger request bulk expiry sweep throttle & immediate single-ID expiration
+    resetPassengerRequestExpiryCacheForTesting();
+    const { queries: firstPrListQueries } = await captureQueries(() =>
+      fetch(`${baseUrl}/passenger-requests`, { headers: { Cookie: driverLogin.cookie } })
+    );
+    const { queries: secondPrListQueries } = await captureQueries(() =>
+      fetch(`${baseUrl}/passenger-requests`, { headers: { Cookie: driverLogin.cookie } })
+    );
+    const firstHadBulkSweep = firstPrListQueries.some((q) =>
+      q.sql.toLowerCase().includes('from passenger_requests where status = \'open\' and departure_time <= utc_timestamp()')
+    );
+    const secondHadBulkSweep = secondPrListQueries.some((q) =>
+      q.sql.toLowerCase().includes('from passenger_requests where status = \'open\' and departure_time <= utc_timestamp()')
+    );
+
+    const pastPrDep = formatDateToMySqlUtc(new Date(Date.now() - 2 * 3600000));
+    const [pastPrInsert] = await db.query(
+      `INSERT INTO passenger_requests
+       (passenger_id, pickup_name, pickup_lat, pickup_lng, dest_name, dest_lat, dest_lng, departure_time, seats_needed, max_fare, vehicle_type, status)
+       VALUES (?, 'DIU Gate', 23.8768, 90.3202, 'Mirpur 10', 23.8069, 90.3687, ?, 1, 120, 'any', 'open')`,
+      [p32PassId, pastPrDep]
+    );
+    const pastPrId = Number((pastPrInsert as any).insertId);
+    const singlePrDetailRes: any = await (
+      await fetch(`${baseUrl}/passenger-requests/${pastPrId}`, { headers: { Cookie: p32PassCookie } })
+    ).json();
+    assert(
+      firstHadBulkSweep === true &&
+        secondHadBulkSweep === false &&
+        singlePrDetailRes.success === true &&
+        singlePrDetailRes.request?.status === 'expired',
+      'Bulk passenger request expiry sweep throttles repeat list calls while GET /:id expires elapsed request immediately'
+    );
+
+    // 5. Chat historical pagination read guard (before_id skips UPDATE messages SET is_read = 1)
+    const openP33ConvCall = await callController(getOrCreateConversation, {
+      user: { id: p32PassId, name: 'Phase 32 Passenger', role: 'student', driver_status: 'none' },
+      body: { ride_id: p32RideId }
+    });
+    const p33ConvId = Number(openP33ConvCall.body?.conversation?.id);
+
+    const msgMarker = `ReadGuard_${Date.now()}`;
+    const sendDriverMsgCall = await callController(sendMessage, {
+      user: { id: 2, name: 'Tanvir Ahmed', role: 'student', driver_status: 'approved' },
+      params: { id: String(p33ConvId) },
+      body: { content: msgMarker }
+    });
+    const sentMsgId = Number(sendDriverMsgCall.body?.message?.id);
+
+    const { queries: histPageQueries } = await captureQueries(() =>
+      fetch(`${baseUrl}/chat/conversations/${p33ConvId}/messages?before_id=${sentMsgId}`, {
+        headers: { Cookie: p32PassCookie }
+      })
+    );
+    const histMarkedRead = histPageQueries.some((q) =>
+      q.sql.toLowerCase().startsWith('update messages set is_read = 1')
+    );
+
+    const { queries: latestPageQueries } = await captureQueries(() =>
+      fetch(`${baseUrl}/chat/conversations/${p33ConvId}/messages`, {
+        headers: { Cookie: p32PassCookie }
+      })
+    );
+    const latestMarkedRead = latestPageQueries.some((q) =>
+      q.sql.toLowerCase().startsWith('update messages set is_read = 1')
+    );
+    assert(
+      (openP33ConvCall.status === 200 || openP33ConvCall.status === 201) &&
+        p33ConvId > 0 &&
+        sendDriverMsgCall.status === 201 &&
+        sentMsgId > 0 &&
+        histMarkedRead === false &&
+        latestMarkedRead === true,
+      'Chat historical pagination (?before_id=) skips marking unread messages read while latest load marks them read'
+    );
+
+    // 6. Built-in gzipCompressionMiddleware HTTP verification
+    const compApp = express();
+    compApp.use(gzipCompressionMiddleware);
+    const largeItems = Array.from({ length: 40 }, (_, i) => ({
+      id: i + 1,
+      title: `DIU Campus Ride #${i + 1}`,
+      route: 'Daffodil Smart City to Dhanmondi 27'
+    }));
+    compApp.get('/large', (_req, res) => {
+      res.status(200).json({ success: true, items: largeItems });
+    });
+    compApp.get('/small', (_req, res) => {
+      res.status(200).json({ ok: true });
+    });
+    const compServer = http.createServer(compApp);
+    await new Promise<void>((resolve) => compServer.listen(0, '127.0.0.1', () => resolve()));
+    const compPort = (compServer.address() as any).port;
+
+    const rawHttpGet = (reqPath: string, headers: Record<string, string>, method = 'GET') =>
+      new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
+        const req = http.request(
+          { hostname: '127.0.0.1', port: compPort, path: reqPath, method, headers },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode || 0,
+                headers: res.headers,
+                body: Buffer.concat(chunks)
+              });
+            });
+          }
+        );
+        req.on('error', reject);
+        req.end();
+      });
+
+    try {
+      const largePlain = await rawHttpGet('/large', { 'Accept-Encoding': 'identity' });
+      const largeGzip = await rawHttpGet('/large', { 'Accept-Encoding': 'gzip, deflate' });
+      const smallGzip = await rawHttpGet('/small', { 'Accept-Encoding': 'gzip' });
+      const headGzip = await rawHttpGet('/large', { 'Accept-Encoding': 'gzip' }, 'HEAD');
+
+      const decompressedJson = JSON.parse(zlib.gunzipSync(largeGzip.body).toString('utf8'));
+      const plainJson = JSON.parse(largePlain.body.toString('utf8'));
+
+      assert(
+        largePlain.status === 200 &&
+          largePlain.headers['content-encoding'] === undefined &&
+          largeGzip.status === 200 &&
+          largeGzip.headers['content-encoding'] === 'gzip' &&
+          String(largeGzip.headers['vary'] || '').toLowerCase().includes('accept-encoding') &&
+          largeGzip.body.length < largePlain.body.length &&
+          decompressedJson.items?.length === plainJson.items?.length &&
+          smallGzip.status === 200 &&
+          smallGzip.headers['content-encoding'] === undefined &&
+          headGzip.status === 200,
+        `gzipCompressionMiddleware compresses large JSON (${largePlain.body.length}B -> ${largeGzip.body.length}B), skips <1KB, and handles identity/HEAD cleanly`
+      );
+    } finally {
+      await new Promise<void>((resolve) => compServer.close(() => resolve()));
+    }
+
+    // 7. WebSocket hardening: auth handshake, ping/pong, 16KB maxPayload rejection & MAX_SOCKETS_PER_USER eviction
+    const wsApp = express();
+    const wsHttpServer = http.createServer(wsApp);
+    initWebSocketServer(wsHttpServer, (rawOrigin) => normalizeOrigin(rawOrigin) === trustedOrigin);
+    await new Promise<void>((resolve) => wsHttpServer.listen(0, '127.0.0.1', () => resolve()));
+    const wsPort = (wsHttpServer.address() as any).port;
+    const wsEndpoint = `ws://127.0.0.1:${wsPort}/ws`;
+
+    try {
+      // Valid connection & ping/pong
+      const client1 = new WebSocket(wsEndpoint, { headers: { Cookie: p32PassCookie, Origin: trustedOrigin } });
+      const receivedEvents: any[] = [];
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('WS ping/pong timeout')), 4000);
+        client1.on('message', (data) => {
+          const parsed = JSON.parse(data.toString());
+          receivedEvents.push(parsed);
+          if (parsed.event === 'ws:connected') {
+            client1.send(JSON.stringify({ type: 'ping' }));
+          } else if (parsed.event === 'pong') {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+        client1.on('error', (err) => {
+          clearTimeout(timer);
+          reject(err);
+        });
+      });
+      assert(
+        receivedEvents.some((e) => e.event === 'ws:connected') && receivedEvents.some((e) => e.event === 'pong'),
+        'WebSocket server authenticates cookie handshake and answers ping with pong'
+      );
+
+      // Oversized payload (> 16KB) triggers disconnect
+      const oversizedClosed = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), 3000);
+        client1.once('close', () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+        client1.once('error', () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+        client1.send('x'.repeat(20 * 1024));
+      });
+      assert(oversizedClosed === true, 'WebSocket maxPayload (16KB) rejects oversized client frames');
+
+      // MAX_SOCKETS_PER_USER (8) evicts oldest socket without crashing
+      const socketPool: WebSocket[] = [];
+      for (let i = 0; i < 9; i++) {
+        const s = new WebSocket(wsEndpoint, { headers: { Cookie: p32PassCookie, Origin: trustedOrigin } });
+        await new Promise<void>((resolve, reject) => {
+          const t = setTimeout(() => reject(new Error(`WS pool connect ${i} timeout`)), 4000);
+          s.once('open', () => {
+            clearTimeout(t);
+            resolve();
+          });
+          s.once('error', (err) => {
+            clearTimeout(t);
+            reject(err);
+          });
+        });
+        socketPool.push(s);
+      }
+      await new Promise((r) => setTimeout(r, 80));
+      const oldestWasEvicted =
+        socketPool[0].readyState === WebSocket.CLOSING || socketPool[0].readyState === WebSocket.CLOSED;
+      const newestIsOpen = socketPool[8].readyState === WebSocket.OPEN;
+      for (const s of socketPool) {
+        try {
+          s.terminate();
+        } catch {}
+      }
+      assert(
+        oldestWasEvicted && newestIsOpen,
+        'WebSocket server caps per-user concurrent connections at 8 and evicts oldest zombie socket'
+      );
+    } finally {
+      closeWebSocketServer();
+      await new Promise<void>((resolve) => wsHttpServer.close(() => resolve()));
+    }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

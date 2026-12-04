@@ -306,11 +306,13 @@ export async function getConversationMessages(req: AuthRequest, res: Response): 
     });
     const beforeId = isPositiveIntId(req.query?.before_id);
 
-    // Mark unread incoming messages as read
-    await db.query(
-      'UPDATE messages SET is_read = 1 WHERE conversation_id = ? AND sender_id != ? AND is_read = 0',
-      [convId, req.user.id]
-    );
+    // Mark unread incoming messages as read on latest page loads (skip historical scrollback)
+    if (!beforeId) {
+      await db.query(
+        'UPDATE messages SET is_read = 1 WHERE conversation_id = ? AND sender_id != ? AND is_read = 0',
+        [convId, req.user.id]
+      );
+    }
 
     const peerId = Number(conv.driver_id) === req.user.id ? Number(conv.passenger_id) : Number(conv.driver_id);
 

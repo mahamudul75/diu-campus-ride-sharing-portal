@@ -51,6 +51,60 @@ export async function getUserExtendedFields(
   }
 }
 
+export async function getUserProfileRecord(
+  userId: number,
+  options?: { includeCreatedAt?: boolean; includeAvatar?: boolean }
+): Promise<Record<string, any> | null> {
+  const includeCreatedAt = options?.includeCreatedAt === true;
+  const includeAvatar = options?.includeAvatar !== false;
+  const baseCols = [
+    'id',
+    'student_id',
+    'name',
+    'email',
+    'phone',
+    'role',
+    'driver_status',
+    'vehicle_type',
+    'vehicle_model',
+    'vehicle_plate',
+    'is_blocked'
+  ];
+  if (includeCreatedAt) baseCols.push('created_at');
+
+  const extCols = ['email_verified', 'student_verified', 'show_phone_to_accepted', 'bio'];
+  if (includeAvatar) extCols.push('avatar_url');
+
+  try {
+    const [rows] = await db.query(
+      `SELECT ${[...baseCols, ...extCols].join(', ')} FROM users WHERE id = ?`,
+      [userId]
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const row = rows[0] as any;
+    return {
+      ...row,
+      email_verified: Number(row.email_verified || 0),
+      student_verified: Number(row.student_verified || 0),
+      avatar_url: includeAvatar ? row.avatar_url || null : null,
+      show_phone_to_accepted:
+        row.show_phone_to_accepted === undefined ? 1 : Number(row.show_phone_to_accepted),
+      bio: row.bio || null
+    };
+  } catch (err: any) {
+    if (err?.code !== 'ER_BAD_FIELD_ERROR') throw err;
+    const [rows] = await db.query(
+      `SELECT ${baseCols.join(', ')} FROM users WHERE id = ?`,
+      [userId]
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    return {
+      ...(rows[0] as any),
+      ...DEFAULT_EXTENDED
+    };
+  }
+}
+
 export async function getUserExtendedFieldsBatch(
   userIds: number[],
   options?: { includeAvatar?: boolean }

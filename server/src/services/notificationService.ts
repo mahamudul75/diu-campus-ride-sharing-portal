@@ -27,6 +27,60 @@ export interface NotificationInput {
   link?: string | null;
 }
 
+export async function createNotificationsBatch(
+  inputs: NotificationInput[]
+): Promise<boolean> {
+  if (!Array.isArray(inputs) || inputs.length === 0) return true;
+  if (inputs.length === 1) {
+    return await createNotification(inputs[0]);
+  }
+
+  const chunkSize = 50;
+  let allSucceeded = true;
+
+  for (let start = 0; start < inputs.length; start += chunkSize) {
+    const chunk = inputs.slice(start, start + chunkSize);
+    const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, 0)').join(', ');
+    const params: any[] = [];
+    for (const item of chunk) {
+      params.push(item.userId, item.type, item.title, item.message, item.link || null);
+    }
+
+    try {
+      const [result] = await db.query(
+        `INSERT INTO notifications (user_id, type, title, message, link, is_read)
+         VALUES ${placeholders}`,
+        params
+      );
+
+      const baseInsertId = Number((result as any)?.insertId || 0);
+      const nowIso = new Date().toISOString();
+
+      chunk.forEach((item, idx) => {
+        pushToUser(item.userId, {
+          event: 'notification:new',
+          notification: {
+            id: baseInsertId > 0 ? baseInsertId + idx : Date.now() + idx,
+            user_id: item.userId,
+            type: item.type,
+            title: item.title,
+            message: item.message,
+            link: item.link || null,
+            is_read: 0,
+            created_at: nowIso
+          }
+        });
+      });
+    } catch (err: any) {
+      if (err?.code === 'ER_NO_SUCH_TABLE') continue;
+      console.error('createNotificationsBatch warning:', err?.message || err);
+      allSucceeded = false;
+    }
+  }
+
+  return allSucceeded;
+}
+
 /**
  * Creates a notification, stores it in the database,
  * and sends it to the user through WebSocket.

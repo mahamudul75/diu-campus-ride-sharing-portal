@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Car,
@@ -18,7 +18,8 @@ import { Ride } from '../types/index.ts';
 import RideCard from '../components/RideCard.tsx';
 import Skeleton from '../components/Skeleton.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
-import CampusMapPreview from '../components/CampusMapPreview.tsx';
+
+const CampusMapPreview = lazy(() => import('../components/CampusMapPreview.tsx'));
 
 export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
@@ -27,19 +28,29 @@ export const LandingPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const controller = new AbortController();
     async function fetchOpenRides() {
       try {
-        const res = await api.get('/rides');
+        const res = await api.get('/rides', {
+          params: { limit: 3, offset: 0 },
+          signal: controller.signal
+        });
         if (res.data?.success) {
           setFeaturedRides((res.data.rides || []).slice(0, 3));
         }
-      } catch (err) {
+      } catch (err: any) {
+        if (err?.code === 'ERR_CANCELED' || err?.name === 'AbortError' || err?.name === 'CanceledError') {
+          return;
+        }
         console.warn('Failed to fetch rides:', err);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }
     fetchOpenRides();
+    return () => controller.abort();
   }, []);
 
   const handleOfferRide = () => {
@@ -166,7 +177,13 @@ export const LandingPage: React.FC = () => {
             Explore Campus Routes
           </h2>
         </div>
-        <CampusMapPreview />
+        <Suspense
+          fallback={
+            <div className="h-[420px] rounded-3xl bg-[#FFFFFF] dark:bg-[#1B2940] border border-[#DCE2EC] dark:border-[#34445D] animate-pulse" />
+          }
+        >
+          <CampusMapPreview />
+        </Suspense>
       </section>
 
       {/* 3-Step How It Works Section */}

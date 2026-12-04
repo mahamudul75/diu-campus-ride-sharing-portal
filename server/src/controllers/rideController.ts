@@ -17,7 +17,10 @@ import {
   getUserExtendedFieldsBatch,
   getUserRatingSummaries
 } from '../utils/dbHelpers.ts';
-import { createNotification, invalidateReminderCacheForUser } from '../services/notificationService.ts';
+import {
+  createNotificationsBatch,
+  invalidateReminderCacheForUser
+} from '../services/notificationService.ts';
 import { syncPassengerRequestOnRideCancelled } from './passengerRequestController.ts';
 
 async function notifyRidePassengers(
@@ -33,16 +36,16 @@ async function notifyRidePassengers(
       `SELECT DISTINCT passenger_id FROM ride_requests WHERE ride_id = ? AND status IN (${placeholders})`,
       [rideId, ...statuses]
     );
-    if (Array.isArray(reqRows)) {
-      for (const row of reqRows as any[]) {
-        await createNotification({
+    if (Array.isArray(reqRows) && reqRows.length > 0) {
+      await createNotificationsBatch(
+        (reqRows as any[]).map((row) => ({
           userId: Number(row.passenger_id),
           type,
           title,
           message,
           link: `/rides/${rideId}`
-        });
-      }
+        }))
+      );
     }
   } catch (err: any) {
     console.error('notifyRidePassengers warning:', err?.message || err);
@@ -324,14 +327,6 @@ export async function createRide(req: AuthRequest, res: Response): Promise<void>
   try {
     if (!req.user) {
       res.status(401).json({ success: false, message: 'Not authenticated.' });
-      return;
-    }
-
-    if (req.user.role !== 'student' || req.user.driver_status !== 'approved') {
-      res.status(403).json({
-        success: false,
-        message: 'Access denied: Only approved DIU student drivers can view their posted rides.'
-      });
       return;
     }
 
@@ -865,16 +860,16 @@ export async function updateRideStatus(req: AuthRequest, res: Response): Promise
         'Ride Completed — Rate Your Trip',
         `Your ride from ${ride.pickup_name} to ${ride.dest_name} is complete. Share a rating for your driver.`
       );
-    } else if (effectiveTarget === 'cancelled') {
-      for (const passengerId of cancelledPassengerIds) {
-        await createNotification({
+    } else if (effectiveTarget === 'cancelled' && cancelledPassengerIds.length > 0) {
+      await createNotificationsBatch(
+        cancelledPassengerIds.map((passengerId) => ({
           userId: passengerId,
           type: 'ride_cancelled',
           title: 'Ride Cancelled by Driver',
           message: `The ride from ${ride.pickup_name} to ${ride.dest_name} has been cancelled.`,
           link: `/rides/${rideId}`
-        });
-      }
+        }))
+      );
     }
 
     res.status(200).json({
@@ -997,16 +992,16 @@ export async function cancelRide(req: AuthRequest, res: Response): Promise<void>
     txActive = false;
     invalidateReminderCacheForUser();
 
-    if (Array.isArray(affectedReqs)) {
-      for (const row of affectedReqs as any[]) {
-        await createNotification({
+    if (Array.isArray(affectedReqs) && affectedReqs.length > 0) {
+      await createNotificationsBatch(
+        (affectedReqs as any[]).map((row) => ({
           userId: Number(row.passenger_id),
           type: 'ride_cancelled',
           title: 'Ride Cancelled',
           message: `The ride from ${ride.pickup_name} to ${ride.dest_name} was cancelled.`,
           link: `/rides/${rideId}`
-        });
-      }
+        }))
+      );
     }
 
     res.status(200).json({

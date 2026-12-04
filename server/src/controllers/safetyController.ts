@@ -8,7 +8,7 @@ import {
   parsePaginationParams,
   sanitizePhone
 } from '../utils/validators.ts';
-import { createNotification } from '../services/notificationService.ts';
+import { createNotificationsBatch } from '../services/notificationService.ts';
 
 const ALLOWED_REPORT_REASONS = [
   'unsafe_driving',
@@ -275,16 +275,16 @@ export async function submitUserReport(req: AuthRequest, res: Response): Promise
 
     // Notify active campus administrators
     const [admins] = await db.query("SELECT id FROM users WHERE role = 'admin' AND is_blocked = 0");
-    if (Array.isArray(admins)) {
-      for (const admin of admins as any[]) {
-        await createNotification({
+    if (Array.isArray(admins) && admins.length > 0) {
+      await createNotificationsBatch(
+        (admins as any[]).map((admin) => ({
           userId: Number(admin.id),
           type: 'safety_report',
           title: 'New Campus Safety Report',
           message: `A student submitted a ${reason.replace('_', ' ')} report requiring admin review.`,
           link: '/admin/reports'
-        });
-      }
+        }))
+      );
     }
 
     res.status(201).json({

@@ -10,6 +10,9 @@ import { fileURLToPath } from 'url';
 import apiRouter from './server/src/routes/index.ts';
 import { getDbPool, closeDbPool } from './server/src/config/db.ts';
 import { initWebSocketServer, closeWebSocketServer } from './server/src/realtime/wsServer.ts';
+import { gzipCompressionMiddleware } from './server/src/middleware/compression.ts';
+
+export { gzipCompressionMiddleware };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,6 +42,8 @@ app.use(
     }
   })
 );
+
+app.use(gzipCompressionMiddleware);
 
 function normalizeOrigin(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -196,8 +201,23 @@ async function setupFrontend() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        etag: true,
+        lastModified: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (path.basename(filePath) === 'index.html') {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          }
+        }
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }

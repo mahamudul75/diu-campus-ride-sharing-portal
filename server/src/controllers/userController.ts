@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { db } from '../config/db.ts';
 import { isValidPhone, sanitizePhone, isNonEmptyString, isPositiveIntId } from '../utils/validators.ts';
-import { getUserExtendedFields, getUserRatingSummaries } from '../utils/dbHelpers.ts';
+import { getUserExtendedFields, getUserProfileRecord, getUserRatingSummaries } from '../utils/dbHelpers.ts';
 import { validateAvatarDataUrl } from '../utils/avatar.ts';
 
 export async function getProfile(req: AuthRequest, res: Response): Promise<void> {
@@ -13,30 +13,21 @@ export async function getProfile(req: AuthRequest, res: Response): Promise<void>
       return;
     }
 
-    if (req.user.role !== 'student') {
-      res.status(403).json({ success: false, message: 'Access denied: Dashboard ride stats are for student accounts only.' });
-      return;
-    }
+    const [profile, ratingsMap] = await Promise.all([
+      getUserProfileRecord(req.user.id, { includeCreatedAt: true }),
+      getUserRatingSummaries([req.user.id])
+    ]);
 
-    const [rows] = await db.query(
-      `SELECT id, student_id, name, email, phone, role, driver_status, 
-              vehicle_type, vehicle_model, vehicle_plate, is_blocked, created_at
-       FROM users WHERE id = ?`,
-      [req.user.id]
-    );
-
-    if (!Array.isArray(rows) || rows.length === 0) {
+    if (!profile) {
       res.status(404).json({ success: false, message: 'User not found.' });
       return;
     }
 
-    const ext = await getUserExtendedFields(req.user.id);
-    const ratingsMap = await getUserRatingSummaries([req.user.id]);
     const rating = ratingsMap.get(req.user.id) || { avg_rating: null, review_count: 0 };
 
     res.status(200).json({
       success: true,
-      user: { ...(rows[0] as any), ...ext, ...rating }
+      user: { ...profile, ...rating }
     });
   } catch (error: any) {
     if (error?.isDatabaseUnavailable || error?.status === 503) {
@@ -124,18 +115,12 @@ export async function updateProfile(req: AuthRequest, res: Response): Promise<vo
       }
     }
 
-    const [rows] = await db.query(
-      `SELECT id, student_id, name, email, phone, role, driver_status, 
-              vehicle_type, vehicle_model, vehicle_plate, is_blocked 
-       FROM users WHERE id = ?`,
-      [req.user.id]
-    );
-    const ext = await getUserExtendedFields(req.user.id);
+    const updatedUser = await getUserProfileRecord(req.user.id);
 
     res.status(200).json({
       success: true,
       message: 'Profile updated successfully.',
-      user: { ...(rows as any[])[0], ...ext }
+      user: updatedUser
     });
   } catch (error: any) {
     if (error?.isDatabaseUnavailable || error?.status === 503) {
@@ -165,18 +150,12 @@ export async function uploadAvatar(req: AuthRequest, res: Response): Promise<voi
 
     await db.query('UPDATE users SET avatar_url = ? WHERE id = ?', [result.dataUrl, req.user.id]);
 
-    const [rows] = await db.query(
-      `SELECT id, student_id, name, email, phone, role, driver_status, 
-              vehicle_type, vehicle_model, vehicle_plate, is_blocked 
-       FROM users WHERE id = ?`,
-      [req.user.id]
-    );
-    const ext = await getUserExtendedFields(req.user.id);
+    const updatedUser = await getUserProfileRecord(req.user.id);
 
     res.status(200).json({
       success: true,
       message: 'Profile picture updated successfully.',
-      user: { ...(rows as any[])[0], ...ext }
+      user: updatedUser
     });
   } catch (error: any) {
     if (error?.code === 'ER_BAD_FIELD_ERROR') {
@@ -204,18 +183,12 @@ export async function removeAvatar(req: AuthRequest, res: Response): Promise<voi
 
     await db.query('UPDATE users SET avatar_url = NULL WHERE id = ?', [req.user.id]);
 
-    const [rows] = await db.query(
-      `SELECT id, student_id, name, email, phone, role, driver_status, 
-              vehicle_type, vehicle_model, vehicle_plate, is_blocked 
-       FROM users WHERE id = ?`,
-      [req.user.id]
-    );
-    const ext = await getUserExtendedFields(req.user.id);
+    const updatedUser = await getUserProfileRecord(req.user.id);
 
     res.status(200).json({
       success: true,
       message: 'Profile picture removed.',
-      user: { ...(rows as any[])[0], ...ext }
+      user: updatedUser
     });
   } catch (error: any) {
     if (error?.code === 'ER_BAD_FIELD_ERROR') {
@@ -357,6 +330,14 @@ export async function getDashboardStats(req: AuthRequest, res: Response): Promis
   try {
     if (!req.user) {
       res.status(401).json({ success: false, message: 'Not authenticated.' });
+      return;
+    }
+
+    if (req.user.role !== 'student') {
+      res.status(403).json({
+        success: false,
+        message: 'Access denied: Dashboard ride stats are for student accounts only.'
+      });
       return;
     }
 

@@ -4,7 +4,11 @@ import { db, type IDatabaseConnection } from '../config/db.ts';
 import { isPositiveIntId, isTruthyDbFlag, parsePaginationParams } from '../utils/validators.ts';
 import { toUtcIsoString } from '../utils/dateTime.ts';
 import { getRideRequestCountsBatch } from '../utils/dbHelpers.ts';
-import { createNotification, invalidateReminderCacheForUser } from '../services/notificationService.ts';
+import {
+  createNotification,
+  createNotificationsBatch,
+  invalidateReminderCacheForUser
+} from '../services/notificationService.ts';
 import { syncPassengerRequestOnRideCancelled } from './passengerRequestController.ts';
 
 export async function getAdminStats(_req: AuthRequest, res: Response): Promise<void> {
@@ -911,25 +915,25 @@ export async function moderateRideAdmin(req: AuthRequest, res: Response): Promis
     txActive = false;
     invalidateReminderCacheForUser();
 
-    await createNotification({
-      userId: Number(ride.driver_id),
-      type: 'ride_cancelled',
-      title: 'Ride Cancelled by Admin',
-      message: `Your ride (${ride.pickup_name} to ${ride.dest_name}) was cancelled by admin: ${reason}`,
-      link: '/my-rides'
-    });
-
-    if (Array.isArray(reqRows)) {
-      for (const p of reqRows as any[]) {
-        await createNotification({
-          userId: Number(p.passenger_id),
-          type: 'ride_cancelled',
-          title: 'Ride Cancelled by Admin',
-          message: `Your booked ride (${ride.pickup_name} to ${ride.dest_name}) was cancelled by campus admin.`,
-          link: '/requests'
-        });
-      }
-    }
+    const moderationNotifs = [
+      {
+        userId: Number(ride.driver_id),
+        type: 'ride_cancelled',
+        title: 'Ride Cancelled by Admin',
+        message: `Your ride (${ride.pickup_name} to ${ride.dest_name}) was cancelled by admin: ${reason}`,
+        link: '/my-rides'
+      },
+      ...(Array.isArray(reqRows)
+        ? (reqRows as any[]).map((p) => ({
+            userId: Number(p.passenger_id),
+            type: 'ride_cancelled',
+            title: 'Ride Cancelled by Admin',
+            message: `Your booked ride (${ride.pickup_name} to ${ride.dest_name}) was cancelled by campus admin.`,
+            link: '/requests'
+          }))
+        : [])
+    ];
+    await createNotificationsBatch(moderationNotifs);
 
     res.status(200).json({
       success: true,

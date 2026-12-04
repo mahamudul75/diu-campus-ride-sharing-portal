@@ -9,9 +9,21 @@ interface AuthenticatedWebSocket extends WebSocket {
   isAlive?: boolean;
 }
 
+const MAX_WS_PAYLOAD_BYTES = 16 * 1024;
+const MAX_SOCKETS_PER_USER = 8;
+
 const userSockets = new Map<number, Set<AuthenticatedWebSocket>>();
 let wssInstance: WebSocketServer | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+function removeUserSocket(userId: number, ws: AuthenticatedWebSocket): void {
+  const set = userSockets.get(userId);
+  if (!set) return;
+  set.delete(ws);
+  if (set.size === 0) {
+    userSockets.delete(userId);
+  }
+}
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const result: Record<string, string> = {};
@@ -38,8 +50,15 @@ export function initWebSocketServer(
 ): WebSocketServer {
   if (wssInstance) return wssInstance;
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_WS_PAYLOAD_BYTES
+  });
   wssInstance = wss;
+
+  wss.on('error', (err) => {
+    console.error('WebSocket server error:', err?.message || err);
+  });
 
   server.on('upgrade', async (request, socket, head) => {
     try {
@@ -101,10 +120,28 @@ export function initWebSocketServer(
       return;
     }
 
-    if (!userSockets.has(userId)) {
-      userSockets.set(userId, new Set());
+    let sockets = userSockets.get(userId);
+    if (!sockets) {
+      sockets = new Set();
+      userSockets.set(userId, sockets);
     }
-    userSockets.get(userId)!.add(ws);
+
+    // Prune closed sockets and cap per-user concurrency to prevent zombie tab accumulation
+    for (const existing of sockets) {
+      if (existing.readyState === WebSocket.CLOSING || existing.readyState === WebSocket.CLOSED) {
+        sockets.delete(existing);
+      }
+    }
+    while (sockets.size >= MAX_SOCKETS_PER_USER) {
+      const oldest = sockets.values().next().value;
+      if (!oldest) break;
+      sockets.delete(oldest);
+      try {
+        oldest.terminate();
+      } catch {}
+    }
+
+    sockets.add(ws);
 
     try {
       if (ws.readyState === WebSocket.OPEN) {
@@ -127,27 +164,42 @@ export function initWebSocketServer(
       }
     });
 
+    ws.on('error', () => {
+      removeUserSocket(userId, ws);
+      try {
+        ws.terminate();
+      } catch {}
+    });
+
     ws.on('close', () => {
-      const set = userSockets.get(userId);
-      if (set) {
-        set.delete(ws);
-        if (set.size === 0) {
-          userSockets.delete(userId);
-        }
-      }
+      removeUserSocket(userId, ws);
     });
   });
 
   if (heartbeatTimer) clearInterval(heartbeatTimer);
   heartbeatTimer = setInterval(() => {
-    for (const [, sockets] of userSockets.entries()) {
+    for (const [uid, sockets] of userSockets.entries()) {
       for (const client of sockets) {
-        if (client.isAlive === false) {
-          client.terminate();
+        if (
+          client.isAlive === false ||
+          client.readyState === WebSocket.CLOSING ||
+          client.readyState === WebSocket.CLOSED
+        ) {
+          removeUserSocket(uid, client);
+          try {
+            client.terminate();
+          } catch {}
           continue;
         }
         client.isAlive = false;
-        client.ping();
+        try {
+          client.ping();
+        } catch {
+          removeUserSocket(uid, client);
+          try {
+            client.terminate();
+          } catch {}
+        }
       }
     }
   }, 30000);
@@ -186,7 +238,11 @@ export function pushToUser(userId: number, payload: Record<string, any>): void {
     if (client.readyState === WebSocket.OPEN) {
       try {
         client.send(serialized);
-      } catch {}
+      } catch {
+        removeUserSocket(userId, client);
+      }
+    } else if (client.readyState === WebSocket.CLOSING || client.readyState === WebSocket.CLOSED) {
+      removeUserSocket(userId, client);
     }
   }
 }

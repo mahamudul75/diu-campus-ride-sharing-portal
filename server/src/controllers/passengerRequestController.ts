@@ -21,7 +21,11 @@ import {
   getUserExtendedFieldsBatch,
   getUserRatingSummaries
 } from '../utils/dbHelpers.ts';
-import { createNotification, invalidateReminderCacheForUser } from '../services/notificationService.ts';
+import {
+  createNotification,
+  createNotificationsBatch,
+  invalidateReminderCacheForUser
+} from '../services/notificationService.ts';
 import { pushToUser } from '../realtime/wsServer.ts';
 
 const OFFER_PICKUP_WINDOW_MS = 4 * 60 * 60 * 1000;
@@ -29,6 +33,12 @@ const COMPATIBLE_RIDE_DEPARTURE_WINDOW_MS = 2 * 60 * 60 * 1000;
 const MAX_COMPATIBLE_LOCATION_DISTANCE_KM = 1.0;
 const DEFAULT_FALLBACK_PICKUP = { lat: 23.8768, lng: 90.3202 };
 const DEFAULT_FALLBACK_DEST = { lat: 23.7538, lng: 90.377 };
+const BULK_EXPIRY_SWEEP_COOLDOWN_MS = 10 * 1000;
+let lastBulkExpirySweepAt = 0;
+
+export function resetPassengerRequestExpiryCacheForTesting(): void {
+  lastBulkExpirySweepAt = 0;
+}
 
 function normalizeLocationLabel(value: unknown): string {
   return String(value || '')
@@ -345,6 +355,11 @@ async function expireElapsedPassengerRequests(targetRequestId?: number): Promise
       return;
     }
 
+    const nowMs = Date.now();
+    if (nowMs - lastBulkExpirySweepAt < BULK_EXPIRY_SWEEP_COOLDOWN_MS) {
+      return;
+    }
+
     const [expiredRows] = await db.query(
       `SELECT id FROM passenger_requests
        WHERE status = 'open' AND departure_time <= UTC_TIMESTAMP()
@@ -354,7 +369,10 @@ async function expireElapsedPassengerRequests(targetRequestId?: number): Promise
       ? (expiredRows as any[]).map((r) => Number(r.id)).filter((id) => Number.isInteger(id) && id > 0)
       : [];
 
-    if (expiredIds.length === 0) return;
+    if (expiredIds.length === 0) {
+      lastBulkExpirySweepAt = nowMs;
+      return;
+    }
 
     const placeholders = expiredIds.map(() => '?').join(', ');
     await db.query(
@@ -369,6 +387,7 @@ async function expireElapsedPassengerRequests(targetRequestId?: number): Promise
        WHERE request_id IN (${placeholders}) AND status = 'pending'`,
       expiredIds
     );
+    lastBulkExpirySweepAt = nowMs;
   } catch (err: any) {
     if (err?.isDatabaseUnavailable || err?.status === 503) {
       throw err;
@@ -409,18 +428,22 @@ async function notifyEligibleDriversOfNewRequest(params: {
       .map((r) => Number(r.id))
       .filter((driverId) => driverId > 0 && !blockedSet.has(driverId));
 
-    for (const driverId of eligibleDrivers) {
-      await createNotification({
-        userId: driverId,
-        type: 'passenger_request_new',
-        title: 'New Passenger Ride Request',
-        message: `${params.passengerName} needs a ride from ${params.pickupName} to ${params.destName}.`,
-        link: `/passenger-requests/${params.requestId}`
-      });
-      pushToUser(driverId, {
-        event: 'passenger_request:new',
-        requestId: params.requestId
-      });
+    if (eligibleDrivers.length > 0) {
+      await createNotificationsBatch(
+        eligibleDrivers.map((driverId) => ({
+          userId: driverId,
+          type: 'passenger_request_new',
+          title: 'New Passenger Ride Request',
+          message: `${params.passengerName} needs a ride from ${params.pickupName} to ${params.destName}.`,
+          link: `/passenger-requests/${params.requestId}`
+        }))
+      );
+      for (const driverId of eligibleDrivers) {
+        pushToUser(driverId, {
+          event: 'passenger_request:new',
+          requestId: params.requestId
+        });
+      }
     }
   } catch (err: any) {
     console.warn('notifyEligibleDriversOfNewRequest warning:', err?.message || err);
@@ -1166,14 +1189,6 @@ export async function cancelPassengerRequest(req: AuthRequest, res: Response): P
     res.status(403).json({ success: false, message: 'Only student accounts can cancel passenger ride requests.' });
     return;
   }
-  if (req.user.role !== 'student') {
-    res.status(403).json({ success: false, message: 'Only DIU student accounts can accept ride offers.' });
-    return;
-  }
-  if (req.user.role !== 'student') {
-    res.status(403).json({ success: false, message: 'Only DIU student accounts can reject ride offers.' });
-    return;
-  }
   if (isTruthyDbFlag(req.user.is_blocked)) {
     res.status(403).json({ success: false, message: 'Your account has been suspended by campus administration.' });
     return;
@@ -1261,15 +1276,19 @@ export async function cancelPassengerRequest(req: AuthRequest, res: Response): P
     await conn.commit();
     txActive = false;
 
-    for (const driverId of affectedDrivers) {
-      await createNotification({
-        userId: driverId,
-        type: 'passenger_request_cancelled',
-        title: 'Passenger Request Cancelled',
-        message: `The passenger cancelled the ride request from ${pr.pickup_name} to ${pr.dest_name}.`,
-        link: `/passenger-requests/${requestId}`
-      });
-      pushToUser(driverId, { event: 'passenger_request:cancelled', requestId });
+    if (affectedDrivers.length > 0) {
+      await createNotificationsBatch(
+        affectedDrivers.map((driverId) => ({
+          userId: driverId,
+          type: 'passenger_request_cancelled',
+          title: 'Passenger Request Cancelled',
+          message: `The passenger cancelled the ride request from ${pr.pickup_name} to ${pr.dest_name}.`,
+          link: `/passenger-requests/${requestId}`
+        }))
+      );
+      for (const driverId of affectedDrivers) {
+        pushToUser(driverId, { event: 'passenger_request:cancelled', requestId });
+      }
     }
 
     res.status(200).json({
@@ -2035,6 +2054,10 @@ export async function acceptDriverOffer(req: AuthRequest, res: Response): Promis
     res.status(401).json({ success: false, message: 'Not authenticated.' });
     return;
   }
+  if (req.user.role !== 'student') {
+    res.status(403).json({ success: false, message: 'Only DIU student accounts can accept ride offers.' });
+    return;
+  }
   if (isTruthyDbFlag(req.user.is_blocked)) {
     res.status(403).json({ success: false, message: 'Your account has been suspended by campus administration.' });
     return;
@@ -2416,29 +2439,39 @@ export async function acceptDriverOffer(req: AuthRequest, res: Response): Promis
     invalidateReminderCacheForUser(Number(offer.driver_id));
     invalidateReminderCacheForUser(Number(pr.passenger_id));
 
-    await createNotification({
-      userId: Number(offer.driver_id),
-      type: 'offer_accepted',
-      title: 'Your Ride Offer Was Accepted!',
-      message: reusedExistingRide
-        ? `${req.user.name} accepted your ৳${Number(offer.fare)} offer from ${pr.pickup_name} to ${pr.dest_name} and joined your existing ride (#${targetRideId}).`
-        : `${req.user.name} accepted your ৳${Number(offer.fare)} offer from ${pr.pickup_name} to ${pr.dest_name}. A confirmed ride (#${targetRideId}) is now scheduled.`,
-      link: `/rides/${targetRideId}`
-    });
+    const acceptNotifications = [
+      {
+        userId: Number(offer.driver_id),
+        type: 'offer_accepted',
+        title: 'Your Ride Offer Was Accepted!',
+        message: reusedExistingRide
+          ? `${req.user.name} accepted your ৳${Number(offer.fare)} offer from ${pr.pickup_name} to ${pr.dest_name} and joined your existing ride (#${targetRideId}).`
+          : `${req.user.name} accepted your ৳${Number(offer.fare)} offer from ${pr.pickup_name} to ${pr.dest_name}. A confirmed ride (#${targetRideId}) is now scheduled.`,
+        link: `/rides/${targetRideId}`
+      },
+      {
+        userId: Number(pr.passenger_id),
+        type: 'ride_matched',
+        title: 'Ride Confirmed!',
+        message: `Your ride with ${driver.name} (${pr.pickup_name} to ${pr.dest_name}) is confirmed for ৳${Number(offer.fare)}.`,
+        link: `/rides/${targetRideId}`
+      },
+      ...competingDriverIds.map((rejectedDriverId) => ({
+        userId: rejectedDriverId,
+        type: 'offer_rejected',
+        title: 'Offer Not Selected',
+        message: `Another driver's offer was selected for the ride request (${pr.pickup_name} to ${pr.dest_name}).`,
+        link: `/passenger-requests/${requestId}`
+      }))
+    ];
+    await createNotificationsBatch(acceptNotifications);
+
     pushToUser(Number(offer.driver_id), {
       event: 'offer:accepted',
       requestId,
       offerId,
       rideId: targetRideId,
       conversationId
-    });
-
-    await createNotification({
-      userId: Number(pr.passenger_id),
-      type: 'ride_matched',
-      title: 'Ride Confirmed!',
-      message: `Your ride with ${driver.name} (${pr.pickup_name} to ${pr.dest_name}) is confirmed for ৳${Number(offer.fare)}.`,
-      link: `/rides/${targetRideId}`
     });
     pushToUser(Number(pr.passenger_id), {
       event: 'passenger_request:matched',
@@ -2447,15 +2480,7 @@ export async function acceptDriverOffer(req: AuthRequest, res: Response): Promis
       rideId: targetRideId,
       conversationId
     });
-
     for (const rejectedDriverId of competingDriverIds) {
-      await createNotification({
-        userId: rejectedDriverId,
-        type: 'offer_rejected',
-        title: 'Offer Not Selected',
-        message: `Another driver's offer was selected for the ride request (${pr.pickup_name} to ${pr.dest_name}).`,
-        link: `/passenger-requests/${requestId}`
-      });
       pushToUser(rejectedDriverId, {
         event: 'offer:rejected',
         requestId
@@ -2490,6 +2515,10 @@ export async function acceptDriverOffer(req: AuthRequest, res: Response): Promis
 export async function rejectDriverOffer(req: AuthRequest, res: Response): Promise<void> {
   if (!req.user) {
     res.status(401).json({ success: false, message: 'Not authenticated.' });
+    return;
+  }
+  if (req.user.role !== 'student') {
+    res.status(403).json({ success: false, message: 'Only DIU student accounts can reject ride offers.' });
     return;
   }
   if (isTruthyDbFlag(req.user.is_blocked)) {
