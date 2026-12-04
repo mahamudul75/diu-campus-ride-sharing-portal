@@ -21,10 +21,60 @@ export function gzipCompressionMiddleware(req: Request, res: Response, next: Nex
   let gzipStream: zlib.Gzip | null = null;
   let endedCalled = false;
   let endCallback: (() => void) | undefined;
+  let waitingForSocketDrain = false;
+  let waitingForGzipDrain = false;
+  let isEmittingUpstreamDrain = false;
+  let cleanedUp = false;
 
   const origWrite = res.write.bind(res) as (...args: any[]) => boolean;
   const origEnd = res.end.bind(res) as (...args: any[]) => Response;
   const origWriteHead = res.writeHead.bind(res) as (...args: any[]) => Response;
+
+  const emitUpstreamDrain = () => {
+    if (res.writableEnded || res.destroyed) return;
+    isEmittingUpstreamDrain = true;
+    try {
+      res.emit('drain');
+    } finally {
+      isEmittingUpstreamDrain = false;
+    }
+  };
+
+  let onGzipData: ((compressed: Buffer) => void) | null = null;
+  let onGzipDrain: (() => void) | null = null;
+  let onGzipEnd: (() => void) | null = null;
+  let onGzipError: ((err: Error) => void) | null = null;
+
+  const onResDrain = () => {
+    if (isEmittingUpstreamDrain) return;
+    if (!waitingForSocketDrain) return;
+    waitingForSocketDrain = false;
+    if (gzipStream && !gzipStream.destroyed) {
+      gzipStream.resume();
+    }
+  };
+
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    res.off('drain', onResDrain);
+    res.off('finish', cleanup);
+    res.off('close', onResClose);
+    if (gzipStream) {
+      if (onGzipData) gzipStream.off('data', onGzipData);
+      if (onGzipDrain) gzipStream.off('drain', onGzipDrain);
+      if (onGzipEnd) gzipStream.off('end', onGzipEnd);
+      if (onGzipError) gzipStream.off('error', onGzipError);
+    }
+  };
+
+  const onResClose = () => {
+    const stream = gzipStream;
+    cleanup();
+    if (stream && !res.writableFinished && !stream.destroyed) {
+      stream.destroy();
+    }
+  };
 
   const decide = (firstChunkSize?: number) => {
     if (decided) return;
@@ -70,12 +120,26 @@ export function gzipCompressionMiddleware(req: Request, res: Response, next: Nex
     }
 
     gzipStream = zlib.createGzip({ level: zlib.constants.Z_DEFAULT_COMPRESSION });
-    gzipStream.on('data', (compressed: Buffer) => {
-      if (!res.writableEnded) {
-        origWrite(compressed);
+
+    onGzipData = (compressed: Buffer) => {
+      if (res.writableEnded || res.destroyed) return;
+      const downstreamOk = origWrite(compressed);
+      if (!downstreamOk && gzipStream && !gzipStream.destroyed) {
+        waitingForSocketDrain = true;
+        gzipStream.pause();
       }
-    });
-    gzipStream.on('end', () => {
+    };
+
+    onGzipDrain = () => {
+      const wasWaiting = waitingForGzipDrain;
+      waitingForGzipDrain = false;
+      if (wasWaiting && !waitingForSocketDrain) {
+        emitUpstreamDrain();
+      }
+    };
+
+    onGzipEnd = () => {
+      cleanup();
       if (!res.writableEnded) {
         if (endCallback) {
           origEnd(endCallback);
@@ -85,20 +149,29 @@ export function gzipCompressionMiddleware(req: Request, res: Response, next: Nex
       } else if (endCallback) {
         endCallback();
       }
-    });
-    gzipStream.on('error', (err) => {
+    };
+
+    onGzipError = (err: Error) => {
       console.error('gzip compression stream error:', err);
+      const stream = gzipStream;
+      cleanup();
+      if (stream && !stream.destroyed) {
+        stream.destroy();
+      }
       if (!res.writableEnded) {
         origEnd();
       }
-    });
-  };
+    };
 
-  res.on('close', () => {
-    if (gzipStream && !res.writableFinished) {
-      gzipStream.destroy();
-    }
-  });
+    gzipStream.on('data', onGzipData);
+    gzipStream.on('drain', onGzipDrain);
+    gzipStream.on('end', onGzipEnd);
+    gzipStream.on('error', onGzipError);
+
+    res.on('drain', onResDrain);
+    res.on('finish', cleanup);
+    res.on('close', onResClose);
+  };
 
   res.writeHead = function (statusCode: number, reasonOrHeaders?: any, maybeHeaders?: any): Response {
     res.statusCode = statusCode;
@@ -128,7 +201,11 @@ export function gzipCompressionMiddleware(req: Request, res: Response, next: Nex
       return origWrite(chunk, encodingOrCb, cb);
     }
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding);
-    return gzipStream.write(buf, callback);
+    const ok = gzipStream.write(buf, callback);
+    if (!ok) {
+      waitingForGzipDrain = true;
+    }
+    return ok && !waitingForSocketDrain;
   } as any;
 
   res.end = function (chunkOrCb?: any, encodingOrCb?: any, cb?: any): Response {

@@ -12,6 +12,7 @@ import helmet from 'helmet';
 import http from 'http';
 import net from 'net';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
 import bcrypt from 'bcryptjs';
@@ -5851,7 +5852,24 @@ async function runTests() {
       'Chat historical pagination (?before_id=) skips marking unread messages read while latest load marks them read'
     );
 
-    // 6. Built-in gzipCompressionMiddleware HTTP verification
+    // 6. Built-in gzipCompressionMiddleware HTTP & multi-chunk streaming backpressure verification
+    const compTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'diu-comp-test-'));
+    const smallStaticPath = path.join(compTmpDir, 'small.js');
+    const largeStaticPath = path.join(compTmpDir, 'large.js');
+    const slowStaticPath = path.join(compTmpDir, 'slow.js');
+
+    const smallPayload = Buffer.from(`console.log("small diu bundle");\n${'// pad\n'.repeat(40)}`);
+    // > 256 KB realistic JS-like payload spanning multiple 64KB fs.ReadStream chunks
+    const largePayload = Buffer.from(
+      Array.from({ length: 6000 }, (_, i) => `export const diuMod_${i} = ${i * 17}; // Daffodil Smart City chunk ${i}\n`).join('')
+    );
+    // ~1.5 MB payload to also exercise downstream TCP backpressure + pause/resume
+    const slowPayload = Buffer.concat([largePayload, largePayload, largePayload, largePayload]);
+
+    fs.writeFileSync(smallStaticPath, smallPayload);
+    fs.writeFileSync(largeStaticPath, largePayload);
+    fs.writeFileSync(slowStaticPath, slowPayload);
+
     const compApp = express();
     compApp.use(gzipCompressionMiddleware);
     const largeItems = Array.from({ length: 40 }, (_, i) => ({
@@ -5865,17 +5883,54 @@ async function runTests() {
     compApp.get('/small', (_req, res) => {
       res.status(200).json({ ok: true });
     });
+    const streamCloseState = { closed: false };
+    compApp.get('/stream-large', (_req, res) => {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      const rs = fs.createReadStream(largeStaticPath);
+      res.on('close', () => {
+        if (!rs.destroyed) rs.destroy();
+      });
+      rs.pipe(res);
+    });
+    compApp.get('/stream-slow', (_req, res) => {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      const rs = fs.createReadStream(slowStaticPath);
+      rs.on('close', () => {
+        streamCloseState.closed = true;
+      });
+      res.on('close', () => {
+        if (!rs.destroyed) rs.destroy();
+      });
+      rs.pipe(res);
+    });
+    compApp.use('/static', express.static(compTmpDir, { etag: true, lastModified: true }));
+
     const compServer = http.createServer(compApp);
     await new Promise<void>((resolve) => compServer.listen(0, '127.0.0.1', () => resolve()));
     const compPort = (compServer.address() as any).port;
 
-    const rawHttpGet = (reqPath: string, headers: Record<string, string>, method = 'GET') =>
+    const rawHttpGet = (
+      reqPath: string,
+      headers: Record<string, string>,
+      method = 'GET',
+      options?: { simulateSlowConsumer?: boolean }
+    ) =>
       new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
         const req = http.request(
           { hostname: '127.0.0.1', port: compPort, path: reqPath, method, headers },
           (res) => {
             const chunks: Buffer[] = [];
-            res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+            let pausedOnce = false;
+            res.on('data', (chunk) => {
+              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+              if (options?.simulateSlowConsumer && !pausedOnce) {
+                pausedOnce = true;
+                res.pause();
+                setTimeout(() => res.resume(), 40);
+              }
+            });
             res.on('end', () => {
               resolve({
                 status: res.statusCode || 0,
@@ -5885,6 +5940,9 @@ async function runTests() {
             });
           }
         );
+        req.setTimeout(4000, () => {
+          req.destroy(new Error(`HTTP timeout on ${reqPath}`));
+        });
         req.on('error', reject);
         req.end();
       });
@@ -5911,8 +5969,79 @@ async function runTests() {
           headGzip.status === 200,
         `gzipCompressionMiddleware compresses large JSON (${largePlain.body.length}B -> ${largeGzip.body.length}B), skips <1KB, and handles identity/HEAD cleanly`
       );
+
+      // Streamed & static file backpressure regression checks (>256 KB)
+      const [smallStaticRes, largeStaticIdentityRes, largeStaticGzipRes, streamLargeGzipRes, slowConsumerRes] =
+        await Promise.all([
+          rawHttpGet('/static/small.js', { 'Accept-Encoding': 'gzip' }),
+          rawHttpGet('/static/large.js', { 'Accept-Encoding': 'identity' }),
+          rawHttpGet('/static/large.js', { 'Accept-Encoding': 'gzip, deflate' }),
+          rawHttpGet('/stream-large', { 'Accept-Encoding': 'gzip, deflate' }),
+          rawHttpGet('/stream-slow', { 'Accept-Encoding': 'gzip' }, 'GET', { simulateSlowConsumer: true })
+        ]);
+
+      const staticDecompressed = zlib.gunzipSync(largeStaticGzipRes.body);
+      const streamDecompressed = zlib.gunzipSync(streamLargeGzipRes.body);
+      const slowDecompressed = zlib.gunzipSync(slowConsumerRes.body);
+
+      assert(
+        largePayload.length > 256 * 1024 &&
+          smallPayload.length < 1024 &&
+          smallStaticRes.status === 200 &&
+          smallStaticRes.headers['content-encoding'] === undefined &&
+          Buffer.compare(smallStaticRes.body, smallPayload) === 0 &&
+          largeStaticIdentityRes.status === 200 &&
+          largeStaticIdentityRes.headers['content-encoding'] === undefined &&
+          Buffer.compare(largeStaticIdentityRes.body, largePayload) === 0 &&
+          largeStaticGzipRes.status === 200 &&
+          largeStaticGzipRes.headers['content-encoding'] === 'gzip' &&
+          largeStaticGzipRes.body.length < largePayload.length &&
+          Buffer.compare(staticDecompressed, largePayload) === 0 &&
+          streamLargeGzipRes.status === 200 &&
+          streamLargeGzipRes.headers['content-encoding'] === 'gzip' &&
+          Buffer.compare(streamDecompressed, largePayload) === 0 &&
+          slowConsumerRes.status === 200 &&
+          slowConsumerRes.headers['content-encoding'] === 'gzip' &&
+          Buffer.compare(slowDecompressed, slowPayload) === 0,
+        `gzipCompressionMiddleware streams >256KB files via express.static and fs.createReadStream().pipe(res) without backpressure deadlock (${largePayload.length}B -> ${streamLargeGzipRes.body.length}B)`
+      );
+
+      // Client disconnect mid-stream: abort early, ensure upstream cleans up and server serves subsequent requests
+      streamCloseState.closed = false;
+      await new Promise<void>((resolve, reject) => {
+        const abortReq = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: compPort,
+            path: '/stream-slow',
+            method: 'GET',
+            headers: { 'Accept-Encoding': 'gzip' }
+          },
+          (res) => {
+            res.once('data', () => {
+              abortReq.destroy();
+              setTimeout(resolve, 60);
+            });
+          }
+        );
+        abortReq.on('error', () => {
+          // Expected when destroying active request client-side
+        });
+        abortReq.setTimeout(3000, () => reject(new Error('Abort test timeout')));
+        abortReq.end();
+      });
+
+      const postAbortCheck = await rawHttpGet('/stream-large', { 'Accept-Encoding': 'gzip' });
+      const postAbortDecompressed = zlib.gunzipSync(postAbortCheck.body);
+      assert(
+        streamCloseState.closed &&
+          postAbortCheck.status === 200 &&
+          Buffer.compare(postAbortDecompressed, largePayload) === 0,
+        'Client mid-stream abort cleans up gzip/file streams cleanly and subsequent gzip requests succeed byte-for-byte'
+      );
     } finally {
       await new Promise<void>((resolve) => compServer.close(() => resolve()));
+      fs.rmSync(compTmpDir, { recursive: true, force: true });
     }
 
     // 7. WebSocket hardening: auth handshake, ping/pong, 16KB maxPayload rejection & MAX_SOCKETS_PER_USER eviction
